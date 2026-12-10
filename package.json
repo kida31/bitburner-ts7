@@ -6,21 +6,18 @@
     "watch:local": "node build/watch.js",
     "watch:remote": "bitburner-filesync",
     "watch:init": "node build/init.js",
-    "watch:all": "concurrently npm:watch:transpile npm:watch:local npm:watch:remote",
-    "watch": "npm run watch:init && npm run watch:all"
+    "watch:all": "concurrently pnpm:watch:transpile pnpm:watch:local pnpm:watch:remote",
+    "watch": "pnpm run watch:init && pnpm run watch:all"
   },
   "author": "hydroflame, Hoekstraa, based on work by SlyCedix",
   "devDependencies": {
-    "@types/react": "^18.2.18",
-    "@types/react-dom": "^18.2.7",
-    "@typescript-eslint/eslint-plugin": "^5.35.1",
-    "@typescript-eslint/parser": "^5.35.1",
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
     "bitburner-filesync": "^1.1.5",
-    "chokidar": "^3.5.3",
-    "concurrently": "^7.4.0",
-    "eslint": "^8.22.0",
-    "fast-glob": "^3.2.12",
-    "sync-directory": "^5.1.7",
-    "typescript": "^4.7.4"
+    "chokidar": "^3.6.0",
+    "concurrently": "^7.6.0",
+    "fast-glob": "^3.3.3",
+    "sync-directory": "^5.1.9",
+    "typescript": "^7.0.2"
   }
 }
