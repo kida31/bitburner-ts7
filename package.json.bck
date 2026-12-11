@@ -1,0 +1,24 @@
+{
+  "name": "bitburner-typescript-template",
+  "version": "2.0.0",
+  "scripts": {
+    "watch:transpile": "tsc -w --preserveWatchOutput",
+    "watch:local": "node build/watch.js",
+    "watch:remote": "bitburner-filesync",
+    "watch:init": "node build/init.js",
+    "watch:all": "concurrently pnpm:watch:transpile pnpm:watch:local pnpm:watch:remote",
+    "watch": "pnpm run watch:init && pnpm run watch:all"
+  },
+  "author": "hydroflame, Hoekstraa, based on work by SlyCedix",
+  "devDependencies": {
+    "@types/react": "^18.3.32",
+    "@types/react-dom": "^18.3.7",
+    "bitburner-filesync": "^1.1.5",
+    "chokidar": "^3.6.0",
+    "concurrently": "^7.6.0",
+    "esbuild": "^0.28.2",
+    "fast-glob": "^3.3.3",
+    "sync-directory": "^5.1.9",
+    "typescript": "^7.0.2"
+  }
+}
