@@ -37,7 +37,7 @@ async function syncStatic() {
       }
     },
     watch: true,
-    deleteOrphaned: true,
+    deleteOrphaned: false,
   });
 }
 

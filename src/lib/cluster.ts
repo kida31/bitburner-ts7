@@ -77,7 +77,7 @@ export function runOnCluster(ns: NS, script: string, opts?: ClusterRunOptions): 
 
     const cluster = getCluster(ns, scriptRam);
     cluster.servers.sort((a, b) => b.ramAvailable - a.ramAvailable); // Descending available
-    if (cluster.servers.length === 0) {
+    if (cluster.servers.length === 0 || cluster.ramAvailable < 1) {
         ns.print(`INFO No machine available. (RAM needed: ${scriptRam}, available:${cluster.ramAvailable}`);
         return 0;
     }
@@ -104,6 +104,8 @@ export function runOnCluster(ns: NS, script: string, opts?: ClusterRunOptions): 
         const pid = ns.exec(script, destination.hostname, threadOrOptions, ...args);
         if (pid === 0) {
             ns.tprint("ERROR ", ns.fileExists(script, destination.hostname), threadOrOptions, args);
+            ns.tprint("INFO ", cluster.ramAvailable, "?", scriptRam);
+            throw Error("idunnowhythishappens");
         }
         return pid;
     } catch (e) {

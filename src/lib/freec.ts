@@ -28,5 +28,6 @@ export async function main(ns: NS): Promise<void> {
         "\n======",
         `\nTotal:\t\t${cluster.ramMax}GB`,
         `\nUsed:\t\t${cluster.ramUsed}GB (${usedPcAll.toPrecision(2)}%)`,
-        `\nAvailable:\t${cluster.ramAvailable}GB`);
+        `\nAvailable:\t${cluster.ramAvailable}GB`,
+        `\n# servers:\t${cluster.servers.length}`);
 }
