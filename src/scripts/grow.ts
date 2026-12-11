@@ -2,5 +2,6 @@ import { NS } from "@ns";
 
 export async function main(ns: NS): Promise<void> {
   const target = ns.args[0] as string;
-  await ns.grow(target);
+  const delay = (ns.args[1] as number | undefined) ?? 0;
+  await ns.grow(target, { additionalMsec: delay });
 }
