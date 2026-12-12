@@ -1,12 +1,12 @@
 import { NS, ScriptArg } from "@ns";
-import { FindAllServers } from "/lib/find-all";
+import { scanAll } from "./globalutils";
 
 type ServerRamInfo = {
     hostname: string,
     ramMax: number,
     ramUsed: number,
     ramAvailable: number,
-    reserved?: number,
+    ramReserved?: number,
 }
 
 export type Cluster = {
@@ -27,7 +27,7 @@ function sumArray(arr: number[]): number {
 }
 
 export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
-    const servers = Array.from(FindAllServers(ns))
+    const servers = Array.from(scanAll(ns))
         .filter(s => ns.hasRootAccess(s))
         .map(s => ns.getServer(s));
 
@@ -62,55 +62,61 @@ type ClusterRunOptions = {
     args?: ScriptArg[]
 };
 
-export function runOnCluster(ns: NS, script: string, opts?: ClusterRunOptions): number {
-    const threadOrOptions = opts?.threadOrOptions ?? 1;
-    const args = opts?.args ?? [];
-
+export function runOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number {
+    const {
+        threadOrOptions = 1,
+        args = [],
+    } = opts;
     ns.disableLog("ALL");
+
     if (!ns.fileExists(script, "home")) {
-        ns.print(`ERROR Script ${script} does not exist on home.`);
-        ns.exit();
+        throw Error(`[cluster:script-missing] '${script}' not found on home`);
     }
 
-    const threadMulti = typeof threadOrOptions === "number" ? threadOrOptions : 1;
-    const scriptRam = ns.getScriptRam(script) * threadMulti;
+    const threads = typeof threadOrOptions === "number" ? threadOrOptions : (threadOrOptions.threads ?? 1);
+    if (!Number.isInteger(threads) || threads < 1) {
+        throw Error(`[cluster:bad-threads] invalid thread count ${threads} for '${script}'`);
+    }
+
+    const scriptRamBase = ns.getScriptRam(script, "home");
+    if (!(scriptRamBase > 0)) {
+        throw Error(`[cluster:script-zero-ram] '${script}' costs ${scriptRamBase}GB on home (not a script?)`);
+    }
+    const scriptRam = scriptRamBase * threads;
 
     const cluster = getCluster(ns, scriptRam);
     cluster.servers.sort((a, b) => b.ramAvailable - a.ramAvailable); // Descending available
-    if (cluster.servers.length === 0 || cluster.ramAvailable < 1) {
-        ns.print(`INFO No machine available. (RAM needed: ${scriptRam}, available:${cluster.ramAvailable}`);
+    if (cluster.ramAvailable < scriptRam) {
+        ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${scriptRam}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
         return 0;
     }
 
     // Most idle server
     const destination = cluster.servers[0];
+    const freeRam = destination.ramMax - destination.ramUsed;
+    if (freeRam < scriptRam) {
+        ns.print(`WARN [cluster:dest-too-small] '${script}' x${threads} needs ${scriptRam}GB, ${destination.hostname} free ${freeRam}GB`);
+        return 0;
+    }
 
-    if (destination.hostname === "home") {
-
-    } else {
-        ns.print("Copying script to destination...");
-        if (!ns.scp(script, destination.hostname, ns.getHostname())) {
-            throw Error(`Script failed to copy ${script}:home:${destination.hostname}`);
-        }
+    if (destination.hostname !== "home" && !ns.scp(script, destination.hostname, "home")) {
+        throw Error(`[cluster:scp-failed] '${script}' home -> ${destination.hostname}`);
     }
 
     if (!ns.fileExists(script, destination.hostname)) {
-        throw Error(`Still no script on ${destination.hostname}`);
+        throw Error(`[cluster:script-missing] '${script}' not on ${destination.hostname} after scp`);
     }
 
-    ns.print(`Running '${script}' (${scriptRam}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) args:${args ?? []}`)
-    ns.enableLog("ALL")
+    ns.print(`Running '${script}' (${scriptRam}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) x${threads} args:${JSON.stringify(args)}`);
+    let pid: number;
     try {
-        const pid = ns.exec(script, destination.hostname, threadOrOptions, ...args);
-        if (pid === 0) {
-            ns.tprint("ERROR ", ns.fileExists(script, destination.hostname), threadOrOptions, args);
-            ns.tprint("INFO ", cluster.ramAvailable, "?", scriptRam);
-            throw Error("idunnowhythishappens");
-        }
-        return pid;
+        pid = ns.exec(script, destination.hostname, threadOrOptions, ...args);
     } catch (e) {
-        ns.tprint("ERROR ", e);
-        ns.exit();
+        throw Error(`[cluster:exec-threw] '${script}' x${threads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
     }
+    if (pid === 0) {
+        throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${scriptRam}GB, free ${freeRam}GB) args=${JSON.stringify(args)}`);
+    }
+    return pid;
 }
 
