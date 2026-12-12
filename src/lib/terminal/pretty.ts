@@ -1,4 +1,3 @@
-
 type TableRow = Record<string, unknown>;
 
 const DECIMALS = 2;
@@ -24,18 +23,23 @@ function formatValue(value: unknown): {
 
     const text = String(value);
 
+    // Treat numeric-looking strings (e.g. from toFixed/toLocaleString) as
+    // right-aligned numbers too, not just actual `number` values.
+    const looksNumeric = /^-?\d+(?:\.\d+)?$/.test(text);
+    const looksNumericWithSeparator = /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(text);
+
     return {
         text,
-        alignRight: text.startsWith('$') || text.endsWith('%')
+        alignRight: looksNumeric || looksNumericWithSeparator || text.startsWith('$') || text.endsWith('%')
     };
 }
 
 export function asTable(
     arr: unknown[],
-    onlyColumns: string[] = [],
-    excludedColumns: string[] = []
+    columns: string[] = [],
+    showRemaining: boolean = true
 ): string {
-    const columns = new Set<string>();
+    const allColumns = new Set<string>();
     const columnSizes = new Map<string, number>();
 
     // Collect columns and calculate their required widths.
@@ -45,7 +49,7 @@ export function asTable(
         const record = obj as TableRow;
 
         Object.keys(obj as object).forEach(key => {
-            columns.add(key);
+            allColumns.add(key);
 
             const { text } = formatValue(record[key]);
 
@@ -59,27 +63,23 @@ export function asTable(
     }
 
     // Validate requested columns.
-    for (const col of onlyColumns) {
-        if (!columns.has(col)) {
+    for (const col of columns) {
+        if (!allColumns.has(col)) {
             throw Error(
                 'Unknown column name: "' + col + '".\n' +
-                Array.from(columns).join(', ')
+                Array.from(allColumns).join(', ')
             );
         }
     }
 
-    for (const col of excludedColumns) {
-        if (!columns.has(col)) {
-            throw Error(
-                'Unknown column name: "' + col + '".\n' +
-                Array.from(columns).join(', ')
-            );
-        }
-    }
+    // Requested columns first, in the given order; the remaining ones follow
+    // in object-property order when showRemaining is enabled.
+    const requested = new Set(columns);
+    const remaining = Array.from(allColumns).filter(c => !requested.has(c));
 
-    const orderedColumns = onlyColumns.length > 0
-        ? onlyColumns
-        : Array.from(columns).filter(c => !excludedColumns.includes(c));
+    const orderedColumns = showRemaining
+        ? [...columns, ...remaining]
+        : columns;
 
     // Format header.
     let text = orderedColumns

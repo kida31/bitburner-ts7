@@ -85,14 +85,22 @@ export function runOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {
     const scriptRam = scriptRamBase * threads;
 
     const cluster = getCluster(ns, scriptRam);
-    cluster.servers.sort((a, b) => b.ramAvailable - a.ramAvailable); // Descending available
-    if (cluster.ramAvailable < scriptRam) {
+
+    // Target logic. Pick smallest available RAM space that fits workload
+    cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable); // Ascending available
+    if (cluster.ramAvailable < scriptRam || cluster.servers.length === 0) {
         ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${scriptRam}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
         return 0;
     }
 
-    // Most idle server
-    const destination = cluster.servers[0];
+    // ASSERTION DEBUG
+    if (cluster.servers.filter(s => s.ramAvailable >= scriptRam).length === 0 && cluster.ramAvailable > 0) {
+        throw Error("SOMETHING WENT WRONG");
+    }
+
+    const destination = cluster.servers.filter(s => s.ramAvailable >= scriptRam)[0];
+    // End Target
+
     const freeRam = destination.ramMax - destination.ramUsed;
     if (freeRam < scriptRam) {
         ns.print(`WARN [cluster:dest-too-small] '${script}' x${threads} needs ${scriptRam}GB, ${destination.hostname} free ${freeRam}GB`);
