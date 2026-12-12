@@ -1,6 +1,9 @@
 import { NS } from "@ns";
-import { FindPaths, findPathTo, scanAll } from "./lib/globalutils";
+import { FindPaths, findPathTo, psAll, scanAll } from "./lib/globalutils";
 import { asTable } from "./lib/terminal/pretty";
+import { HACK_SCRIPT } from "./lib/hacking/batch";
+
+const HWGW_SCRIPT = "loopbatch.js"
 
 export async function main(ns: NS): Promise<void> {
     const data = ns.flags([
@@ -30,6 +33,8 @@ export async function main(ns: NS): Promise<void> {
         .filter(s => showOwned || !ns.getServer(s).purchasedByPlayer)
         .filter(s => showUnrooted || ns.getServer(s).hasAdminRights);
 
+    const ps = psAll(ns);
+
     ns.tprint(
         "INFO\n",
         asTable(showedServers
@@ -37,6 +42,10 @@ export async function main(ns: NS): Promise<void> {
                 const srv = ns.getServer(name);
                 const minSec = ns.getServerMinSecurityLevel(name);
                 const curSec = ns.getServerSecurityLevel(name);
+                const isTargeted = ps
+                    .filter(p => p.filename === HACK_SCRIPT || p.filename === HWGW_SCRIPT)
+                    .filter(p => p.args[0] === name)
+                    .length > 0;
                 const data: any = {
                     host: name,
                     "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
@@ -47,6 +56,8 @@ export async function main(ns: NS): Promise<void> {
                     "backdoor": srv.backdoorInstalled ? "yes" : "",
                     "distance": distance[name],
                     "reqHack": srv.requiredHackingSkill ?? "-",
+                    "targeted": isTargeted ? "x" : "",
+                    "prepped": srv.moneyAvailable && srv.moneyMax && ((srv.moneyAvailable / srv.moneyMax) == 1) ? "x" : "",
                 };
                 if (!showUnrooted) {
                     delete data.root

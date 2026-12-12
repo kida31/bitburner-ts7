@@ -56,7 +56,7 @@ export async function prepareSecurity(ns: NS, target: string): Promise<void> {
                     }
                 }
             }
-            ns.print("Waiting weaken time ms: ", ns.getWeakenTime(target));
+            ns.print("Waiting weaken time s: ", ns.getWeakenTime(target) / 1000);
             await ns.sleep(ns.getWeakenTime(target));
         }
 
@@ -111,9 +111,8 @@ export async function prepareGrowth(ns: NS, target: string): Promise<void> {
         const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 0.05 * maxMoney);
         const neededThreadsTotal = Math.ceil(ns.growthAnalyze(target, (maxMoney / currentMoney)));
 
-        if (neededThreadsTotal > 5_000) {
+        if (neededThreadsTotal > 10_000) {
             ns.tprint(`WARNING Unexpectedly high number of threads needed: ${neededThreadsTotal}`);
-            // ns.exit();
         }
 
         const processes = getPendingScripts(ns, GROW_SCRIPT, target);
@@ -148,7 +147,7 @@ export async function prepareGrowth(ns: NS, target: string): Promise<void> {
                         throw Error("Failed to run. Try again later");
                     }
                 }
-                ns.print("Waiting grow time ms: ", ns.getGrowTime(target));
+                ns.print("Waiting grow time s: ", ns.getGrowTime(target) / 1000);
                 await ns.sleep(ns.getGrowTime(target));
             } catch (e) {
                 ns.print("Busy servers possibly");

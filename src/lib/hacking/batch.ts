@@ -6,29 +6,33 @@ type RunInfo = {
     threads: number,
 }
 
-const WEAKEN_SCRIPT = "scripts/weaken.js";
-const HACK_SCRIPT = "scripts/hack.js";
-const GROW_SCRIPT = "scripts/grow.js";
+export const WEAKEN_SCRIPT = "scripts/weaken.js";
+export const HACK_SCRIPT = "scripts/hack.js";
+export const GROW_SCRIPT = "scripts/grow.js";
 
 const DSEC_WEAKEN = 0.05
 const DSEC_GROW = 0.004;
 const DSEC_HACK = 0.002;
 
-const HACK_TARGET_FRACTION = 0.1;
+const HACK_TARGET_FRACTION = 0.50;
+const MAX_THREADS_HACK = 1000;
 
 export function planBatch(ns: NS, target: string): RunInfo[] {
     const minDelayMs = 200;
 
     // How many hacking threads, assume single security fix
-    const hackSecCost = ns.hackAnalyzeSecurity(1, target);
-    if (hackSecCost > 0.05) {
-        // TODO what if secCost greater than 1 weaken value
-        throw Error("Implementation error. Security cost was higher than expected.");
+    const flatHackAmount = HACK_TARGET_FRACTION * ns.getServerMaxMoney(target);
+    const tHack = Math.floor(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
+    if (tHack <= 1) {
+        throw Error("Unexpected. Less than or equal 1 hack thread planned.");
     }
-    const tHack = Math.floor(0.05 / hackSecCost);
+    if (tHack > MAX_THREADS_HACK) {
+        ns.tprint("WARNING Very high thread count for hack=", tHack);
+    }
+    const hackSecCost = tHack * DSEC_HACK;
 
     // Weaken1
-    const tWeaken1 = 1;
+    const tWeaken1 = Math.ceil(hackSecCost / DSEC_WEAKEN);
 
     // Grow
     const stolenFraction = tHack * ns.hackAnalyze(target);

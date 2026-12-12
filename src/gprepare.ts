@@ -2,7 +2,8 @@ import { NS } from "@ns";
 import { scanAll } from "./lib/globalutils";
 
 
-const MAX_WEAKEN_TIME_PATIENCE_MS = 15 * 60 * 1000;
+const MAX_WEAKEN_TIME_PATIENCE_MS = 60 * 60 * 1000;
+const MAX_WEAKEN_THREADS = 100_000;
 
 export async function main(ns: NS): Promise<void> {
     ns.disableLog("ALL");
@@ -13,8 +14,15 @@ export async function main(ns: NS): Promise<void> {
         .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking)
         .filter(s => {
             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
+            const dSec = ns.getServerSecurityLevel(s.hostname) - ns.getServerMinSecurityLevel(s.hostname);
+            const tWeaken = dSec / 0.05;
+            if (tWeaken > MAX_WEAKEN_THREADS) {
+                ns.tprint(`${s.hostname} > Skipped due to high weaken threads (thd=${wt / 1000}) `)
+                return false;
+            }
+
             if (wt > MAX_WEAKEN_TIME_PATIENCE_MS) {
-                ns.tprint(`${s.hostname} > Skipped due to long weaken time (${wt / 1000}s) `)
+                ns.tprint(`${s.hostname} > Skipped due to long weaken time (t=${wt / 1000}s) `)
                 return false;
             } else {
                 return true;

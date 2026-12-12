@@ -1,6 +1,7 @@
 import { NS, ScriptArg } from "@ns";
 import { getCluster } from "/lib/cluster";
 import { asTable } from "./lib/terminal/pretty";
+import { singleInstance } from "./lib/magic";
 
 function toRam(ns: NS, ref: ScriptArg): number {
     if (typeof (ref) === "string") {
@@ -27,6 +28,8 @@ export async function main(ns: NS): Promise<void> {
 
     function generateText() {
         const cluster = getCluster(ns, unit);
+        cluster.servers = cluster.servers.filter(s => s.ramMax > 0);
+
         const totalUsedPc = Math.min(1, (cluster.ramUsed / cluster.ramMax)) * 100;
 
         return "INFO \n" +
@@ -42,7 +45,7 @@ export async function main(ns: NS): Promise<void> {
                 }
             }), ["host", "used %", "used", "max", "reserved"]) +
             "\n" +
-            `Total Usage: ${totalUsedPc.toFixed(2)}% (${cluster.ramUsed} / ${cluster.ramMax})\n`;
+            `Total Usage: ${totalUsedPc.toFixed(2)}% (${cluster.ramUsed.toFixed(2)} / ${cluster.ramMax})\n`;
 
     }
 

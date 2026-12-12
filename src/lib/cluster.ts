@@ -10,9 +10,9 @@ type ServerRamInfo = {
 }
 
 export type Cluster = {
-    ramMax: number,
-    ramUsed: number,
-    ramAvailable: number,
+    ramMax: number;
+    ramUsed: number;
+    ramAvailable: number;
     servers: ServerRamInfo[];
 }
 
@@ -58,8 +58,8 @@ export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
 }
 
 type ClusterRunOptions = {
-    threadOrOptions?: Parameters<NS["exec"]>[2],
-    args?: ScriptArg[]
+    threadOrOptions?: Parameters<NS["exec"]>[2];
+    args?: ScriptArg[];
 };
 
 export function runOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number {
@@ -126,5 +126,74 @@ export function runOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {
         throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${scriptRam}GB, free ${freeRam}GB) args=${JSON.stringify(args)}`);
     }
     return pid;
+}
+
+
+export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number[] {
+    const {
+        threadOrOptions = 1,
+        args = [],
+    } = opts;
+    ns.disableLog("ALL");
+
+    if (!ns.fileExists(script, "home")) {
+        throw Error(`[cluster:script-missing] '${script}' not found on home`);
+    }
+
+    const threads = typeof threadOrOptions === "number" ? threadOrOptions : (threadOrOptions.threads ?? 1);
+    if (!Number.isInteger(threads) || threads < 1) {
+        throw Error(`[cluster:bad-threads] invalid thread count ${threads} for '${script}'`);
+    }
+
+    const scriptRamBase = ns.getScriptRam(script, "home");
+    if (!(scriptRamBase > 0)) {
+        throw Error(`[cluster:script-zero-ram] '${script}' costs ${scriptRamBase}GB on home (not a script?)`);
+    }
+    const workloadRam = scriptRamBase * threads;
+
+    const cluster = getCluster(ns, scriptRamBase);
+
+    // Target logic. Pick smallest available RAM space that fits workload
+    cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable); // Ascending available
+    if (cluster.ramAvailable < workloadRam || cluster.servers.length === 0) {
+        ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
+        return [];
+    }
+ 
+    let threadsTodo = threads;
+    const pids: number[] = [];
+    while (threadsTodo > 0) {
+        const cluster = getCluster(ns, scriptRamBase);
+        const destination = cluster.servers.filter(s => s.ramAvailable >= scriptRamBase)[0];
+        const thisThreads = Math.min(threadsTodo, Math.floor(destination.ramAvailable / scriptRamBase));
+
+        if (thisThreads === 0) {
+            throw Error(`[cluster:distributed-failed] RAM Thread fit failed.`);
+        }
+
+        if (destination.hostname !== "home" && !ns.scp(script, destination.hostname, "home")) {
+            throw Error(`[cluster:scp-failed] '${script}' home -> ${destination.hostname}`);
+        }
+
+        if (!ns.fileExists(script, destination.hostname)) {
+            throw Error(`[cluster:script-missing] '${script}' not on ${destination.hostname} after scp`);
+        }
+        const thisWorkload = scriptRamBase * thisThreads;
+
+        ns.print(`Running '${script}' (${thisWorkload}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) x${threads} args:${JSON.stringify(args)}`);
+
+        let pid: number;
+        try {
+            pid = ns.exec(script, destination.hostname, thisThreads, ...args);
+        } catch (e) {
+            throw Error(`[cluster:exec-threw] '${script}' x${threads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
+        }
+        if (pid === 0) {
+            throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${workloadRam}GB, free ${freeRam}GB) args=${JSON.stringify(args)}`);
+        }
+        pids.push(pid);
+    }
+
+    return pids;
 }
 
