@@ -1,5 +1,5 @@
 import { NS, ProcessInfo } from "@ns";
-import { FindAllServers } from "./find-all";
+import { scanAll } from "./globalutils";
 import { runOnCluster } from "./cluster";
 
 const SLEEP_INTERVAL = 500;
@@ -7,7 +7,7 @@ const WEAKEN_SCRIPT = "scripts/weaken.js";
 const GROW_SCRIPT = "scripts/grow.js"
 
 function getPendingScripts(ns: NS, scriptName: string, target: string): ProcessInfo[] {
-    const servers = FindAllServers(ns);
+    const servers = scanAll(ns);
     const results = [];
     for (const s of servers) {
         results.push(...ns.ps(s))

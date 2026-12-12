@@ -1,6 +1,6 @@
 import { NS } from "@ns";
-import { startBlackboard } from "./lib/portcom";
 
+// test file for misc function calls
 export async function main(ns: NS): Promise<void> {
-  await startBlackboard(ns);
+  
 }

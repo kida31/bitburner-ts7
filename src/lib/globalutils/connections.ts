@@ -1,9 +1,22 @@
 import { NS } from "@ns";
 
-type Result = {
-    destination: string;
-    path: string[];
-};
+
+export function connectTo(ns: NS, hostname: string): boolean {
+    const path = findPathTo(ns, ns.getHostname(), hostname);
+    if (!path) return false;
+
+    return path.slice(1).every(server => ns.singularity.connect(server));
+}
+
+export function findPathTo(
+    ns: NS,
+    destination: string,
+    from: string = "home"
+): Result["path"] | undefined {
+    return FindPaths(ns, from).find(
+        result => result.destination === destination
+    )?.path;
+}
 
 export function FindPaths(ns: NS, from: string = "home"): Result[] {
     const todo: Result[] = [
@@ -31,25 +44,8 @@ export function FindPaths(ns: NS, from: string = "home"): Result[] {
     return result;
 }
 
-export function FindPathTo(
-    ns: NS,
-    destination: string,
-    from: string = "home"
-): Result["path"] | undefined {
-    return FindPaths(ns, from).find(
-        result => result.destination === destination
-    )?.path;
-}
+export type Result = {
+    destination: string;
+    path: string[];
+};
 
-export async function main(ns: NS): Promise<void> {
-    const servers = FindPaths(ns, ns.getHostname());
-
-    let str = "";
-
-    for (const { destination, path } of servers) {
-        str += `- ${destination} (${path.length - 1} jumps)\n`;
-    }
-
-    str += `Found ${servers.length} servers.`;
-    ns.tprint(str);
-}

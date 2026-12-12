@@ -1,9 +1,40 @@
-import { NS } from "@ns";
-import { FindAllServers } from "/lib/find-all";
+import { NS, ProcessInfo } from "@ns";
+export * from "./connections";
 
+type ProcessInfoPlus = ProcessInfo & { hostname: string }
+
+export function psAll(ns: NS): ProcessInfoPlus[] {
+    return Array.from(scanAll(ns))
+        .flatMap(hostname =>
+            ns.ps(hostname)
+                .map(p => ({ ...p, hostname })));
+}
+
+/**
+ * Returns all reachable servers, starting from home.
+ * @param ns 
+ * @returns A set of all reachable servers (includes home)
+ */
+export function scanAll(ns: NS): Set<string> {
+    const todo: string[] = ["home"];
+    const scanned = new Set<string>();
+    while (todo.length > 0) {
+        const srv = todo.shift()!;
+        const neighbours = ns.scan(srv);
+        scanned.add(srv);
+
+        neighbours.forEach(s => {
+            if (!scanned.has(s)) {
+                todo.push(s);
+            }
+        });
+    }
+
+    return scanned;
+}
 
 export function nukeAll(ns: NS): Record<string, number> {
-    const servers = FindAllServers(ns);
+    const servers = scanAll(ns);
 
     const successes: Record<string, number> = {
         brutessh: 0,
@@ -59,8 +90,4 @@ export function nukeAll(ns: NS): Record<string, number> {
     return successes;
 }
 
-export async function main(ns: NS): Promise<void> {
-    ns.disableLog("ALL");
-    const results = nukeAll(ns);
-    ns.tprint("Changes:\n", results)
-}
+

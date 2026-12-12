@@ -1,5 +1,5 @@
 import { NS } from "@ns";
-import { FindAllServers } from "./lib/find-all";
+import { scanAll } from "./lib/globalutils";
 
 
 const MAX_WEAKEN_TIME_PATIENCE_MS = 10 * 60 * 1000;
@@ -7,7 +7,7 @@ const MAX_WEAKEN_TIME_PATIENCE_MS = 10 * 60 * 1000;
 export async function main(ns: NS): Promise<void> {
     ns.disableLog("ALL");
     const player = ns.getPlayer();
-    Array.from(FindAllServers(ns))
+    Array.from(scanAll(ns))
         .filter(s => s !== "home")
         .map(s => ns.getServer(s))
         .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking)
