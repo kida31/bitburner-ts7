@@ -1,7 +1,7 @@
 import { NS, ProcessInfo } from "@ns";
 export * from "./connections";
 
-type ProcessInfoPlus = ProcessInfo & { hostname: string }
+export type ProcessInfoPlus = ProcessInfo & { hostname: string }
 
 export function psAll(ns: NS): ProcessInfoPlus[] {
     return Array.from(scanAll(ns))
@@ -15,8 +15,8 @@ export function psAll(ns: NS): ProcessInfoPlus[] {
  * @param ns 
  * @returns A set of all reachable servers (includes home)
  */
-export function scanAll(ns: NS): Set<string> {
-    const todo: string[] = ["home"];
+export function scanAll(ns: NS, start: string = "home"): Set<string> {
+    const todo: string[] = [start];
     const scanned = new Set<string>();
     while (todo.length > 0) {
         const srv = todo.shift()!;
@@ -33,10 +33,10 @@ export function scanAll(ns: NS): Set<string> {
     return scanned;
 }
 
-export function nukeAll(ns: NS): Record<string, number> {
+export function nukeAll(ns: NS) {
     const servers = scanAll(ns);
 
-    const successes: Record<string, number> = {
+    const successes = {
         brutessh: 0,
         ftpcrack: 0,
         relaysmtp: 0,

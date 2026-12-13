@@ -19,7 +19,7 @@ export type Cluster = {
 const RESERVED_RAM: {
     [hostname: string]: number | undefined
 } = {
-    "home": 64,
+    "home": 1024 * 2,
 }
 
 function sumArray(arr: number[]): number {
@@ -159,12 +159,21 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
         ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
         return [];
     }
- 
+
     let threadsTodo = threads;
     const pids: number[] = [];
     while (threadsTodo > 0) {
         const cluster = getCluster(ns, scriptRamBase);
+        cluster.servers = cluster.servers.filter(s => s.ramAvailable > 0);
         const destination = cluster.servers.filter(s => s.ramAvailable >= scriptRamBase)[0];
+
+        if (!!!destination) {
+            throw Error(`[cluster:] Expected a viable host. Got undefined.\n`
+                + `Workload:${ns.format.ram(workloadRam)} / ${ns.format.ram(cluster.ramAvailable)}\n`
+                + `${pids}`
+                + JSON.stringify(cluster));
+        }
+
         const thisThreads = Math.min(threadsTodo, Math.floor(destination.ramAvailable / scriptRamBase));
 
         if (thisThreads === 0) {
@@ -189,9 +198,10 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
             throw Error(`[cluster:exec-threw] '${script}' x${threads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
         }
         if (pid === 0) {
-            throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${workloadRam}GB, free ${freeRam}GB) args=${JSON.stringify(args)}`);
+            throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${workloadRam}GB, free ${destination.ramAvailable}GB) args=${JSON.stringify(args)}`);
         }
         pids.push(pid);
+        threadsTodo -= thisThreads;
     }
 
     return pids;

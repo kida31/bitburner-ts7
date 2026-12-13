@@ -1,8 +1,10 @@
 import { AutocompleteData, NS } from "@ns";
 import { main as runHwgw } from "./hwgw";
+import { singleInstance } from "./lib/magic";
 
 // test file for misc function calls
 export async function main(ns: NS): Promise<void> {
+    await singleInstance(ns, "force");
     ns.print("Hello World");
     const INTERVAL_MS = 800;
     while(true) {

@@ -1,6 +1,7 @@
 import { NS, ProcessInfo } from "@ns";
 import { scanAll } from "./globalutils";
-import { runOnCluster } from "./cluster";
+import { execOnCluster, runOnCluster } from "./cluster";
+import { DSEC_GROW, DSEC_WEAKEN } from "./hacking/batch";
 
 const SLEEP_INTERVAL = 500;
 const WEAKEN_SCRIPT = "scripts/weaken.js";
@@ -24,7 +25,7 @@ function getPendingWeakens(ns: NS, target: string): ProcessInfo[] {
 /** Running full weaken until minimum is viable */
 export async function prepareSecurity(ns: NS, target: string): Promise<void> {
     const minLevel = ns.getServerMinSecurityLevel(target);
-    while (ns.getServerSecurityLevel(target) > minLevel) {
+    while (ns.getServerSecurityLevel(target) > (minLevel + 0.05)) {
         const isDeltaWeaken = ns.getServerSecurityLevel(target) - minLevel;
 
         const processes = getPendingWeakens(ns, target);
@@ -36,7 +37,7 @@ export async function prepareSecurity(ns: NS, target: string): Promise<void> {
         ns.print(`> ${processes.length} pending weaken processes against '${target}' (d=${pendingDeltaWeaken})`);
         ns.print(`> Needed weaken value: ${isDeltaWeaken}`)
 
-        if (pendingDeltaWeaken >= isDeltaWeaken) {
+        if (pendingDeltaWeaken >= isDeltaWeaken && isDeltaWeaken > 0.05) {
             await ns.sleep(ns.getWeakenTime(target) / 10);
         } else {
             const neededWeaken = isDeltaWeaken - pendingDeltaWeaken;
@@ -76,11 +77,13 @@ export function isMinSec(ns: NS, target: string): boolean {
 }
 
 export function isMaxGrowth(ns: NS, target: string): boolean {
-    return ns.getServerMoneyAvailable(target) > ns.getServerMaxMoney(target) * 0.99;
+    const mMax = ns.getServerMaxMoney(target);
+    return mMax > 10 && ns.getServerMoneyAvailable(target) > mMax * 0.99;
 }
 
 export function isPrepared(ns: NS, target: string): boolean {
-    return isMinSec(ns, target) && isMaxGrowth(ns, target);
+    const hackable = ns.hasRootAccess(target) && (ns.getServerRequiredHackingLevel(target) < ns.getHackingLevel());
+    return isMinSec(ns, target) && isMaxGrowth(ns, target) && hackable;
 }
 
 export function getPrepHeuristic(ns: NS, target: string): number {
@@ -127,31 +130,20 @@ export async function prepareGrowth(ns: NS, target: string): Promise<void> {
         if (pendingGrowThreads >= neededThreadsTotal) {
             await ns.sleep(ns.getGrowTime(target) / 10);
         } else {
-            const neededDelta = neededThreadsTotal - pendingGrowThreads;
+            const neededDeltaThreads = neededThreadsTotal - pendingGrowThreads;
 
-            ns.print(`Start grow with thread=${neededDelta}`);
-            try {
-                let todo = neededDelta;
-                while (todo > 0) {
-                    let didNothing = true;
-                    for (let m = 8; m > 0; m--) {
-                        let t = Math.min(2 ** m, todo);
-                        const runRes = runOnCluster(ns, GROW_SCRIPT, { threadOrOptions: t, args: [target] });
-                        if (0 < runRes) {
-                            todo -= t;
-                            didNothing = false;
-                            break;
-                        }
-                    }
-                    if (didNothing) {
-                        throw Error("Failed to run. Try again later");
-                    }
-                }
+            ns.print(`Start grow with thread=${neededDeltaThreads}`);
+            const runRes = execOnCluster(ns, GROW_SCRIPT, { threadOrOptions: neededDeltaThreads, args: [target] });
+            if (runRes.length === 0) {
+               ns.print("Busy servers possibly");
+                await ns.sleep(ns.getGrowTime(target) / 10);
+            } else {
+
+                const tWeaken = Math.ceil(neededDeltaThreads * DSEC_GROW / DSEC_WEAKEN);
+                execOnCluster(ns, WEAKEN_SCRIPT, {threadOrOptions: tWeaken, args: [target]});
+
                 ns.print("Waiting grow time s: ", ns.getGrowTime(target) / 1000);
                 await ns.sleep(ns.getGrowTime(target));
-            } catch (e) {
-                ns.print("Busy servers possibly");
-                await ns.sleep(ns.getGrowTime(target) / 10);
             }
         }
 

@@ -1,7 +1,9 @@
 import { AutocompleteData, NS } from "@ns";
 import { prepareGrowth, prepareSecurity } from "./lib/victimprep";
+import { singleInstance } from "./lib/magic";
 
 export async function main(ns: NS): Promise<void> {
+  await singleInstance(ns, "force");
   ns.disableLog("ALL");
   const target = ns.args[0] as string ?? ns.getHostname();
   

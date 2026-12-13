@@ -25,6 +25,7 @@ export async function singleInstance(
     const psList = psAll(ns).filter(p =>
         p.filename === thisName &&
         p.pid !== thisPid &&
+        JSON.stringify(p.args) === JSON.stringify(ns.args) &&
         (context === "global" || p.hostname === thisHostname)
     );
 

@@ -1,5 +1,6 @@
 import { NS } from "@ns";
 import { scanAll } from "./lib/globalutils";
+import { isPrepared } from "./lib/victimprep";
 
 
 const MAX_WEAKEN_TIME_PATIENCE_MS = 60 * 60 * 1000;
@@ -11,7 +12,8 @@ export async function main(ns: NS): Promise<void> {
     Array.from(scanAll(ns))
         .map(s => ns.getServer(s))
         .filter(s => s.hostname !== "home" && !s.purchasedByPlayer)
-        .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking)
+        .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking && s.hasAdminRights)
+        .filter(s => !isPrepared(ns, s.hostname))
         .filter(s => {
             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
             const dSec = ns.getServerSecurityLevel(s.hostname) - ns.getServerMinSecurityLevel(s.hostname);

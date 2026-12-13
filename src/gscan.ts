@@ -2,24 +2,26 @@ import { NS } from "@ns";
 import { FindPaths, findPathTo, psAll, scanAll } from "./lib/globalutils";
 import { asTable } from "./lib/terminal/pretty";
 import { HACK_SCRIPT } from "./lib/hacking/batch";
+import { isPrepared } from "./lib/victimprep";
 
 const HWGW_SCRIPT = "loopbatch.js"
 
 export async function main(ns: NS): Promise<void> {
     const data = ns.flags([
-        ['maxDistance', -1],
+        ['maxDistance', -1], // hops away
         ['d', -1],
         ['owned', false], // Show owned
         ['o', false],
-        ['rooted-only', false], // hide non-rooted
-        ['r', false],
+        ['unhackable', false], // show non-hackable, (root + hack level)
+        ['h', false],
         ['all', false], // overrides all other filters. Show all.
+        ['a', false],
     ]);
-    const allOverride: boolean = data.all; // overrides some filter rules
+    const allOverride: boolean = data.all || data.a; // overrides some filter rules
 
     const maxDistance: number = Math.max(data.maxDistance, data.d, (allOverride ? 999 : -1));
     const showOwned: boolean = data.owned || data.o || allOverride;
-    const showUnrooted: boolean = data["rooted-only"] || data.r || allOverride;
+    const showUnhackable: boolean = data["unhackable"] || data.h || allOverride;
 
     const servers = Array.from(scanAll(ns));
     const asPercent = (f: number, prec: number = 1) => `${(f * 100).toFixed(prec)}%`
@@ -31,7 +33,7 @@ export async function main(ns: NS): Promise<void> {
         .sort((a, b) => distance[a] - distance[b])
         .filter(s => maxDistance < 0 || distance[s] < maxDistance)
         .filter(s => showOwned || !ns.getServer(s).purchasedByPlayer)
-        .filter(s => showUnrooted || ns.getServer(s).hasAdminRights);
+        .filter(s => showUnhackable || (ns.hasRootAccess(s) && ns.getServerRequiredHackingLevel(s) <= ns.getHackingLevel()));
 
     const ps = psAll(ns);
 
@@ -57,9 +59,9 @@ export async function main(ns: NS): Promise<void> {
                     "distance": distance[name],
                     "reqHack": srv.requiredHackingSkill ?? "-",
                     "targeted": isTargeted ? "x" : "",
-                    "prepped": srv.moneyAvailable && srv.moneyMax && ((srv.moneyAvailable / srv.moneyMax) == 1) ? "x" : "",
+                    "prepped": isPrepared(ns, name) ? "x" : "",
                 };
-                if (!showUnrooted) {
+                if (!showUnhackable) {
                     delete data.root
                 };
                 return data

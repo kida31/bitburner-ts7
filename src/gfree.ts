@@ -25,27 +25,28 @@ export async function main(ns: NS): Promise<void> {
 
     ns.disableLog("ALL");
     const unit = ns.args[0] ? toRam(ns, ns.args[0]) : 0;
+    const fRam = (r: number) => ns.format.ram(r, 2);
 
     function generateText() {
         const cluster = getCluster(ns, unit);
         cluster.servers = cluster.servers.filter(s => s.ramMax > 0);
 
-        const totalUsedPc = Math.min(1, (cluster.ramUsed / cluster.ramMax)) * 100;
+        const totalUsedPc = Math.min(1, (cluster.ramUsed / cluster.ramMax));
 
         return "INFO \n" +
             asTable(cluster.servers.map((srv) => {
-                const usedPc = Math.min(1, (srv.ramUsed / srv.ramMax)) * 100;
+                const usedPc = Math.min(1, (srv.ramUsed / srv.ramMax));
                 return {
                     // ...srv,
                     "host": srv.hostname,
-                    "used": srv.ramUsed.toFixed(2),
-                    "reserved": srv.ramReserved?.toFixed(2) ?? 0,
-                    "max": srv.ramMax.toFixed(2),
-                    "used %": `${usedPc.toFixed(1)}%`,
+                    "used": fRam(srv.ramUsed),
+                    "reserved": fRam(srv.ramReserved ?? 0),
+                    "max": fRam(srv.ramMax),
+                    "used %": ns.format.percent(usedPc, 2),
                 }
             }), ["host", "used %", "used", "max", "reserved"]) +
             "\n" +
-            `Total Usage: ${totalUsedPc.toFixed(2)}% (${cluster.ramUsed.toFixed(2)} / ${cluster.ramMax})\n`;
+            `Total Usage: ${ns.format.percent(totalUsedPc, 2)}% (${fRam(cluster.ramUsed)} / ${fRam(cluster.ramMax)})\n`;
 
     }
 
@@ -56,7 +57,10 @@ export async function main(ns: NS): Promise<void> {
         ns.ui.setTailFontSize(newFSize)
 
         while (true) {
-            ns.ui.setTailTitle(`GFREE - ${fpsTracker.fps.toFixed(1)} fps`);
+            const cluster = getCluster(ns, unit);
+            const totalUsedPc = Math.min(1, (cluster.ramUsed / cluster.ramMax));
+
+            ns.ui.setTailTitle(`GFREE (${ns.format.percent(totalUsedPc)} of ${ns.format.ram(cluster.ramMax)}) (${fpsTracker.fps.toFixed(1)}FPS)`);
             ns.clearLog()
             ns.print(generateText())
             fpsTracker.tick();

@@ -10,12 +10,12 @@ export const WEAKEN_SCRIPT = "scripts/weaken.js";
 export const HACK_SCRIPT = "scripts/hack.js";
 export const GROW_SCRIPT = "scripts/grow.js";
 
-const DSEC_WEAKEN = 0.05
-const DSEC_GROW = 0.004;
-const DSEC_HACK = 0.002;
+export const DSEC_WEAKEN = 0.05
+export const DSEC_GROW = 0.004;
+export const DSEC_HACK = 0.002;
 
 const HACK_TARGET_FRACTION = 0.50;
-const MAX_THREADS_HACK = 1000;
+const MAX_THREADS_HACK = 10_000;
 
 export function planBatch(ns: NS, target: string): RunInfo[] {
     const minDelayMs = 200;
@@ -24,7 +24,7 @@ export function planBatch(ns: NS, target: string): RunInfo[] {
     const flatHackAmount = HACK_TARGET_FRACTION * ns.getServerMaxMoney(target);
     const tHack = Math.floor(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
     if (tHack <= 1) {
-        throw Error("Unexpected. Less than or equal 1 hack thread planned.");
+        throw Error("Unexpected. Less than or equal 1 hack thread planned. " + target);
     }
     if (tHack > MAX_THREADS_HACK) {
         ns.tprint("WARNING Very high thread count for hack=", tHack);
@@ -38,7 +38,7 @@ export function planBatch(ns: NS, target: string): RunInfo[] {
     const stolenFraction = tHack * ns.hackAnalyze(target);
     const growthReq = 1.0 / (1.0 - stolenFraction);
     assert(growthReq > 1, "GrowthReq")
-    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq));
+    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq)); // affected by cores
     assert(tGrow > 0, "grow threads");
 
     // Weaken2

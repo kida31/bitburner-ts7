@@ -9,7 +9,11 @@ export async function main(ns: NS): Promise<void> {
 
     while (true) {
         const results = nukeAll(ns);
-        ns.tprint("INFO NUKE-ALL Changes:\n", results)
-        await ns.sleep(10 * 60 * 1000);
+        if (results.nuke > 0) {
+            ns.tprint("INFO new targets rooted:\n", results)
+        } else {
+            ns.print("INFO ", results)
+        }
+        await ns.sleep(1 * 60 * 1000);
     }
 }
