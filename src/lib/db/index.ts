@@ -1,5 +1,7 @@
 import { NS } from "@ns";
-import { DBContent, loadDb, loadDbRemote, writeDbValue, writeDbValueRemote } from "./operations";
+import { DBContent, initDb, loadDb, loadDbRemote, writeDbValue, writeDbValueRemote } from "./operations";
+
+export * from "./operations";
 
 export class NSDatabase {
     ns: NS;
@@ -7,6 +9,11 @@ export class NSDatabase {
 
     constructor(ns: NS) {
         this.ns = ns;
+    }
+
+    init(): NSDatabase {
+        initDb(this.ns);
+        return this;
     }
 
     async load(): Promise<NSDatabase> {
@@ -18,7 +25,8 @@ export class NSDatabase {
         return this;
     }
 
-    async get<T>(key: string): T {
+    // Beware: Reads may be stale
+    get<T>(key: string): T {
         if (!this._data) {
             throw Error("Data undefined or not loaded");
         }

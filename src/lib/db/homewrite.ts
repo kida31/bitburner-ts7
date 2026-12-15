@@ -2,8 +2,6 @@ import { NS } from "@ns";
 import { writeDbValue } from "./operations";
 import { setPidPort } from "../communication/ports";
 
-export const SCRIPT_NAME = "homewrite.js"
-
 export async function main(ns: NS): Promise<void> {
     if (ns.getHostname() !== "home") {
         ns.tprint("ERROR Can only run this from home");

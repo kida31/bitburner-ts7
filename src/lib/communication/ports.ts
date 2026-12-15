@@ -5,24 +5,44 @@ type ReturnPayload<T> = {
     description?: string,
 }
 
+const PORT_NULL_VALUE = "NULL PORT DATA";
+
 export function setPort<T>(ns: NS, portNumber: number, value: T): void {
     const port = ns.port.getHandle(portNumber);
     port.clear();
+    // ns.tprint("Write@", portNumber);
     port.write(value);
+    // ns.tprint("Write-Readback@", portNumber, " data=", port.peek());
 }
 
-export async function getPort<T>(ns: NS, portNumber: number): Promise<T> {
+export function getPort<T>(ns: NS, portNumber: number): T | undefined {
     const port = ns.port.getHandle(portNumber);
-    const value: T = await port.peek();
+    const value = port.peek();
+    // ns.tprint("Peeked@", portNumber, " data=", value);
+    return value === PORT_NULL_VALUE ? undefined : value;
+}
+
+export async function getPortNext<T>(ns: NS, portNumber: number): Promise<T> {
+    const port = ns.port.getHandle(portNumber);
+    await port.nextWrite();
+    const value: T = port.peek();
+    if (value === PORT_NULL_VALUE) {
+        throw Error("port was NULL PORT DATA on next write");
+    }
+    // ns.tprint("Peeked@", portNumber, " data=", value);
     return value;
+}
+
+export async function getPortAny<T>(ns: NS, portNumber: number): Promise<T> {
+    const current = getPort<T>(ns, portNumber);
+    if (current !== undefined) {
+        return current;
+    }
+    return await getPortNext(ns, portNumber);
 }
 
 export function setPidPort<T>(ns: NS, value: T): void {
     setPort(ns, ns.pid, value);
-}
-
-export function getPidPort<T>(ns: NS): Promise<T> {
-    return getPort<T>(ns, ns.pid);
 }
 
 const BB_PATH: string = ".bbbb.json";
