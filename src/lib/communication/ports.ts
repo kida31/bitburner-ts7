@@ -5,39 +5,25 @@ type ReturnPayload<T> = {
     description?: string,
 }
 
-export function writePort<T>(ns: NS, value: T, description?: string, meta?: object): boolean {
-    const port = ns.port.getHandle(ns.pid);
-    const payload: ReturnPayload<T> = {
-        value,
-        description,
-        ...meta,
-    }
-    return port.tryWrite(payload);
+export function setPort<T>(ns: NS, portNumber: number, value: T): void {
+    const port = ns.port.getHandle(portNumber);
+    port.clear();
+    port.write(value);
 }
 
-type ExecArgs = Parameters<NS["exec"]>;
-
-export async function awaitPort<T>(ns: NS, pid: number): Promise<ReturnPayload<T>> {
-    const port = ns.port.getHandle(pid);
-    await port.nextWrite();
-    return port.read() as ReturnPayload<T>;
+export async function getPort<T>(ns: NS, portNumber: number): Promise<T> {
+    const port = ns.port.getHandle(portNumber);
+    const value: T = await port.peek();
+    return value;
 }
 
-export async function execAwaitPort<T>(ns: NS, ...args: ExecArgs): Promise<ReturnPayload<T>> {
-    const pid = ns.exec(...args);
-    return awaitPort(ns, pid);
+export function setPidPort<T>(ns: NS, value: T): void {
+    setPort(ns, ns.pid, value);
 }
 
-export async function promiseAll(ns: NS, pids: number[]): Promise<any[]> {
-    const results = [];
-    for (const pid of pids) {
-        const port = ns.port.getHandle(pid);
-        await port.nextWrite();
-        results.push(port.read());
-    }
-    return results;
+export function getPidPort<T>(ns: NS): Promise<T> {
+    return getPort<T>(ns, ns.pid);
 }
-
 
 const BB_PATH: string = ".bbbb.json";
 const BB_PUBLISH_PORT: number = 1;

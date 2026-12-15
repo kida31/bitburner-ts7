@@ -1,4 +1,4 @@
-import { NS, ScriptArg } from "@ns";
+import { NS, ScriptArg, Server } from "@ns";
 import { scanAll } from "./globalutils";
 
 type ServerRamInfo = {
@@ -7,6 +7,7 @@ type ServerRamInfo = {
     ramUsed: number,
     ramAvailable: number,
     ramReserved?: number,
+    cores: Server["cpuCores"],
 }
 
 export type Cluster = {
@@ -16,10 +17,17 @@ export type Cluster = {
     servers: ServerRamInfo[];
 }
 
+type ClusterRunOptions = {
+    threadOrOptions?: Parameters<NS["exec"]>[2];
+    args?: ScriptArg[];
+    allowPartial?: boolean;
+};
+
+
 const RESERVED_RAM: {
     [hostname: string]: number | undefined
 } = {
-    "home": 1024 * 2,
+    "home": 32,
 }
 
 function sumArray(arr: number[]): number {
@@ -36,16 +44,17 @@ export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
         const ramMax = Math.max(s.maxRam - ramReserved, 0);
         const ramUsed = s.ramUsed;
         const rawAvailable = Math.max(ramMax - ramUsed, 0);
+        const cores = s.cpuCores;
 
-        const ramAvailable = quantizeValue(rawAvailable, minimalRamUnit);
+        const limitedRamAvailable = quantizeValue(rawAvailable, minimalRamUnit);
 
-        return { hostname: s.hostname, ramMax, ramUsed, ramAvailable, ramReserved }
+        return { hostname: s.hostname, ramMax, ramUsed, ramAvailable: limitedRamAvailable, ramReserved, cores }
     });
 
     return {
-        ramMax: sumArray(Object.values(ramPerServer).map(s => s.ramMax)),
-        ramUsed: sumArray(Object.values(ramPerServer).map(s => s.ramUsed)),
-        ramAvailable: sumArray(Object.values(ramPerServer).map(s => s.ramAvailable)),
+        ramMax: sumArray(ramPerServer.map(s => s.ramMax)),
+        ramUsed: sumArray(ramPerServer.map(s => s.ramUsed)),
+        ramAvailable: sumArray(ramPerServer.map(s => s.ramAvailable)),
         servers: ramPerServer
     }
 
@@ -57,15 +66,11 @@ export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
     }
 }
 
-type ClusterRunOptions = {
-    threadOrOptions?: Parameters<NS["exec"]>[2];
-    args?: ScriptArg[];
-};
-
 export function runOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number {
     const {
         threadOrOptions = 1,
         args = [],
+        allowPartial = false,
     } = opts;
     ns.disableLog("ALL");
 
@@ -133,6 +138,7 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
     const {
         threadOrOptions = 1,
         args = [],
+        allowPartial = false,
     } = opts;
     ns.disableLog("ALL");
 
@@ -155,9 +161,17 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
 
     // Target logic. Pick smallest available RAM space that fits workload
     cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable); // Ascending available
-    if (cluster.ramAvailable < workloadRam || cluster.servers.length === 0) {
-        ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
-        return [];
+    if (allowPartial) {
+        // Only needs to end early if not even a single script fits.
+        if (cluster.ramAvailable < scriptRamBase || cluster.servers.length === 0) {
+            ns.print(`WARN [cluster:no-fit-partial] '${script}' needs at least ${scriptRamBase}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
+            return [];
+        }
+    } else {
+        if (cluster.ramAvailable < workloadRam) {
+            ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, cluster free ${cluster.ramAvailable}GB rooted servers)`);
+            return [];
+        }
     }
 
     let threadsTodo = threads;
@@ -166,6 +180,10 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
         const cluster = getCluster(ns, scriptRamBase);
         cluster.servers = cluster.servers.filter(s => s.ramAvailable > 0);
         const destination = cluster.servers.filter(s => s.ramAvailable >= scriptRamBase)[0];
+
+        if (cluster.ramAvailable < 1 && allowPartial) {
+            break;
+        }
 
         if (!!!destination) {
             throw Error(`[cluster:] Expected a viable host. Got undefined.\n`
@@ -189,16 +207,16 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
         }
         const thisWorkload = scriptRamBase * thisThreads;
 
-        ns.print(`Running '${script}' (${thisWorkload}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) x${threads} args:${JSON.stringify(args)}`);
+        ns.print(`Running '${script}' (${thisWorkload}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) x${thisThreads} args:${JSON.stringify(args)}`);
 
         let pid: number;
         try {
             pid = ns.exec(script, destination.hostname, thisThreads, ...args);
         } catch (e) {
-            throw Error(`[cluster:exec-threw] '${script}' x${threads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
+            throw Error(`[cluster:exec-threw] '${script}' x${thisThreads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
         }
         if (pid === 0) {
-            throw Error(`[cluster:exec-failed] '${script}' x${threads} on ${destination.hostname} (needs ${workloadRam}GB, free ${destination.ramAvailable}GB) args=${JSON.stringify(args)}`);
+            throw Error(`[cluster:exec-failed] '${script}' x${thisThreads} on ${destination.hostname} (needs ${thisWorkload}GB, free ${destination.ramAvailable}GB) args=${JSON.stringify(args)}`);
         }
         pids.push(pid);
         threadsTodo -= thisThreads;

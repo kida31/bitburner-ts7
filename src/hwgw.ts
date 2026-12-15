@@ -1,6 +1,6 @@
 import { AutocompleteData, NS } from "@ns";
 import { planBatch } from "./lib/hacking/batch";
-import { runOnCluster } from "./lib/cluster";
+import { execOnCluster, runOnCluster } from "./lib/cluster";
 import { getPrepHeuristic, isPrepared } from "./lib/victimprep";
 
 export async function main(ns: NS): Promise<void> {
@@ -16,12 +16,13 @@ export async function main(ns: NS): Promise<void> {
   ns.print(plan);
   ns.print("Expected time to finish: Delay+" + ns.getWeakenTime(target) / 1000)
 
-  const pids = plan.map(p => runOnCluster(ns, p.script, {
+  const pidSets = plan.map(p => execOnCluster(ns, p.script, {
     threadOrOptions: p.threads,
     args: p.args,
   }));
 
-  if (pids.some(p => p === 0)) {
+  const pids = pidSets.flatMap(s => s);
+  if (pids.some(p => p === 0) || pidSets.some(s => s.length === 0)) {
     const pending = pids.filter(p => p !== 0);
     ns.print("Some failed to start. Cancelling pending...", pending.length);
     pending.forEach(p => ns.kill(p));

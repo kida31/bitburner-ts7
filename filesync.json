@@ -4,7 +4,7 @@
     ".script",
     ".txt"
   ],
-  "allowDeletingFiles": true,
+  "allowDeletingFiles": false,
   "port": 12525,
   "scriptsFolder": "dist",
   "quiet": false,

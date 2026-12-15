@@ -1,5 +1,5 @@
 import { NS } from "@ns";
-import { getValue } from "./lib/portcom";
+import { getValue } from "./lib/communication/ports";
 
 const GB_RESERVED = 1024 * 1024;
 const SHARE_SCRIPT = "scripts/share.js";

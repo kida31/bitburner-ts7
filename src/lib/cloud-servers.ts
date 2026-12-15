@@ -1,17 +1,27 @@
 
 import { NS } from "@ns";
-import { asTable } from "./terminal/pretty";
 
 type CloudUpgradeOption = {
     type: "purchase" | "upgrade",
     cost: number;
     ramGain: number;
-    value: number;
+    value: number; // ram per dollar
     purchase: () => boolean;
 };
 
 const DEFAULT_CLOUD_SERVER_NAME = "cld";
-const DEFAULT_RAM_FOR_PURCHASE = 8;
+const DEFAULT_RAM_FOR_PURCHASE = 16;
+
+export function renameAll(ns: NS, baseName: string) {
+    let i: number = 0;
+    ns.cloud.getServerNames().forEach(n => {
+        for (; i < 100; i++) {
+            if (ns.cloud.renameServer(n, `${baseName}-${i}`)) {
+                break;
+            }
+        }
+    });
+}
 
 function calcOptions(ns: NS): CloudUpgradeOption[] {
     const ownedServers = ns.cloud.getServerNames().map(name => ns.getServer(name));
@@ -47,20 +57,23 @@ function calcOptions(ns: NS): CloudUpgradeOption[] {
     return options.sort((a, b) => a.cost - b.cost);
 }
 
-function getBestUpgrades(ns: NS, budget: number): CloudUpgradeOption[] {
-    const preferNew = (a: CloudUpgradeOption, b: CloudUpgradeOption) => (a.type === "purchase" ? 0 : 1) - (b.type === "purchase" ? 0 : 1);
-    const options = calcOptions(ns)
-        .filter(o => budget < 0 || o.cost < budget)
-        .sort((a, b) => b.cost - a.cost)
-        .sort((a, b) => b.value - a.value)
-        .sort(preferNew);
+// Upgrades available sorted by best value, then highest cost. Purchasing options win over upgrade options.
+function sortedUpgradeOptions(arr: CloudUpgradeOption[], budget: number = -1): CloudUpgradeOption[] {
+    const options = arr
+        .filter(o => budget < 0 || o.cost <= budget)
+        .sort((a, b) => {
+            if (b.value !== a.value) return b.value - a.value;      // 1) best value
+            if (b.cost !== a.cost) return b.cost - a.cost;          // 2) highest cost
+            return (a.type === "purchase" ? 0 : 1)
+                - (b.type === "purchase" ? 0 : 1);                  // 3) purchase > upgrade
+        });
 
-    // ns.tprint("WARN ", ns.format.money(budget), "\n", asTable(options.map(o => ({...o, cost: ns.format.money(o.cost)}))));
     return options;
 }
 
 function getUpgradeBundle(ns: NS, budget: number): CloudUpgradeOption[] {
-    const options = getBestUpgrades(ns, budget);
+
+    const options = sortedUpgradeOptions(calcOptions(ns), budget);
     const bundle: CloudUpgradeOption[] = [];
     let remaining = budget;
 
@@ -74,56 +87,83 @@ function getUpgradeBundle(ns: NS, budget: number): CloudUpgradeOption[] {
 
     return bundle;
 }
+
 export async function main(ns: NS): Promise<void> {
-    const data = ns.flags([
-        ['fraction', 0.0],
-        ['f', 0.0],
-        ['yes', false],
-        ['y', false],
+    const {
+        dry, d
+    } = ns.flags([
+        ['dry', false],
+        ['d', false],
     ])
+    const budgetFraction = typeof ns.args[0] === 'number' ? ns.args[0] : 1;
+    const dryRun: boolean = Boolean(dry || d);
 
-    const doBuy: boolean = data.yes || data.y;
-
-    const budgetPc = Math.max(data.fraction, data.f, 0.1);
-    if (budgetPc > 1 || budgetPc <= 0) {
+    if (budgetFraction > 1 || budgetFraction <= 0) {
         throw RangeError("Fraction should be between 0.0 and 1.0");
     }
 
-    const budget = ns.getServerMoneyAvailable("home") * budgetPc;
-    const bundle = getUpgradeBundle(ns, budget);
+    const spendingBudgetFlat = ns.getServerMoneyAvailable("home") * budgetFraction;
 
-    if (bundle.length === 0) {
+    if (dryRun) {
+        const example = getBestValue(spendingBudgetFlat);
+        if (!example) {
+            ns.tprint("No upgrades fit the budget.");
+            return;
+        }
+        const Q_UNIT = 2; // Quantized to convenient RAM
+        const ramPerMoney = example.ramGain / example.cost;
+        const ramEstimate = Math.floor(ramPerMoney * spendingBudgetFlat / Q_UNIT) * Q_UNIT;
+        const costEstimate = Math.ceil(ramEstimate / ramPerMoney);
+        ns.tprint(`INFO [Dry Run] Estimate: +${ns.format.ram(ramEstimate)} for ${ns.format.money(costEstimate)}.`)
+        return;
+    }
+
+    // Buy mode: loop, re-running the best+buy with whatever budget is left.
+    let remainingBudget = spendingBudgetFlat;
+    let totalCost = 0;
+    let totalRam = 0;
+    let round = 0;
+
+    while (remainingBudget > 0) {
+        const offer = getBestValue(remainingBudget);
+        if (!offer || offer.cost > remainingBudget) {
+            break;
+        }
+
+        round++;
+        const success = offer.purchase();
+        if (!success) {
+            ns.tprint(
+                `ERROR Purchase failed for [${offer.type}] ` +
+                `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)}). Stopping.`,
+            );
+            return;
+        }
+        remainingBudget -= offer.cost;
+        totalCost += offer.cost;
+        totalRam += offer.ramGain;
+        ns.tprint(
+            `INFO Purchased: [${offer.type}] for ` +
+            `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)})`,
+        );
+
+        if (!offer.cost || offer.cost < 1_000) {
+            // Safety: nothing was spent this round -> avoid an infinite loop.
+            throw Error("Unexpected purchase option of cost=" + offer.cost)
+        }
+    }
+
+    if (round === 0) {
         ns.tprint("No upgrades fit the budget.");
         return;
     }
 
-    const totalCost = bundle.reduce((sum, o) => sum + o.cost, 0);
-    const totalRam = bundle.reduce((sum, o) => sum + o.ramGain, 0);
+    ns.tprint(
+        `SUCCESS Done. Spent ${ns.format.money(totalCost)} across ${round} round(s), ` +
+        `gained +${ns.format.ram(totalRam)} RAM. Remaining budget: ${ns.format.money(remainingBudget)}.`,
+    );
 
-    ns.tprint("INFO\n",
-        asTable(bundle.map(b => ({ ...b, cost: ns.format.money(b.cost) }))),
-        `Total cost: ${ns.format.money(totalCost)}\n`,
-        `Total RAM gain: +${totalRam}GB\n`,
-        "Purchase all? (run with --yes or -y to buy).")
-
-    if (!doBuy) {
-        return;
-    }
-
-    for (const offer of bundle) {
-        const success = offer.purchase();
-
-        if (!success) {
-            ns.tprint(
-                `ERROR Purchase failed for [${offer.type}] ` +
-                `${ns.format.money(offer.cost)} (+${offer.ramGain}GB). Stopping.`,
-            );
-            return;
-        }
-
-        ns.tprint(
-            `INFO Purchased: [${offer.type}] for ` +
-            `$${ns.format.money(offer.cost)} (+${offer.ramGain}GB)`,
-        );
+    function getBestValue(budget: number): CloudUpgradeOption | undefined {
+        return sortedUpgradeOptions(calcOptions(ns), budget)[0];
     }
 }

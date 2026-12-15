@@ -1,7 +1,7 @@
 import { NS, ProcessInfo } from "@ns";
-import { scanAll } from "./globalutils";
+import { psAll, scanAll } from "./globalutils";
 import { execOnCluster, runOnCluster } from "./cluster";
-import { DSEC_GROW, DSEC_WEAKEN } from "./hacking/batch";
+import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, HACK_SCRIPT } from "./hacking/batch";
 
 const SLEEP_INTERVAL = 500;
 const WEAKEN_SCRIPT = "scripts/weaken.js";
@@ -26,39 +26,33 @@ function getPendingWeakens(ns: NS, target: string): ProcessInfo[] {
 export async function prepareSecurity(ns: NS, target: string): Promise<void> {
     const minLevel = ns.getServerMinSecurityLevel(target);
     while (ns.getServerSecurityLevel(target) > (minLevel + 0.05)) {
-        const isDeltaWeaken = ns.getServerSecurityLevel(target) - minLevel;
+        const isDeltaSec = ns.getServerSecurityLevel(target) - minLevel;
 
-        const processes = getPendingWeakens(ns, target);
-        const pendingDeltaWeaken = processes
-            .map((p) => 0.05 * p.threads)
-            .reduce((total, val) => total + val, 0);
+        // pending threads
+        const pWT = getPendingScripts(ns, WEAKEN_SCRIPT, target).map(p => p.threads).reduce((total, val) => total + val, 0);
+        const pGT = getPendingScripts(ns, GROW_SCRIPT, target).map(p => p.threads).reduce((total, val) => total + val, 0);
+        const pHT = getPendingScripts(ns, HACK_SCRIPT, target).map(p => p.threads).reduce((total, val) => total + val, 0);
+
+        const pendingDeltaSec = pWT * DSEC_WEAKEN - pGT * DSEC_GROW - pHT * DSEC_HACK;
+
+        const futureDeltaSec = isDeltaSec - pendingDeltaSec;
 
         ns.print(`${target}`)
-        ns.print(`> ${processes.length} pending weaken processes against '${target}' (d=${pendingDeltaWeaken})`);
-        ns.print(`> Needed weaken value: ${isDeltaWeaken}`)
+        ns.print(`> ${pWT} pending weaken processes against '${target}' (dSec=${pendingDeltaSec})`);
+        ns.print(`> Needed weaken value: ${isDeltaSec}`)
 
-        if (pendingDeltaWeaken >= isDeltaWeaken && isDeltaWeaken > 0.05) {
+        if (pendingDeltaSec >= isDeltaSec && isDeltaSec > 0.05) {
             await ns.sleep(ns.getWeakenTime(target) / 10);
         } else {
-            const neededWeaken = isDeltaWeaken - pendingDeltaWeaken;
+            const neededWeaken = isDeltaSec - pendingDeltaSec;
             const neededThreads = Math.ceil(neededWeaken / 0.05);
 
             ns.print(`Start weaken with thread=${neededThreads}`);
-
-            let todo = neededThreads;
-            // TODO: make smart threads:
-            while (todo > 0) {
-                for (let m = 8; m > 0; m--) {
-                    let t = Math.min(2 ** m, todo);
-                    const runRes = runOnCluster(ns, WEAKEN_SCRIPT, { threadOrOptions: t, args: [target] });
-                    if (0 < runRes) {
-                        todo -= t;
-                        break;
-                    }
-                }
+            const runRes = execOnCluster(ns, WEAKEN_SCRIPT, { threadOrOptions: neededThreads, args: [target], allowPartial: true });
+            if (runRes.length > 0) {
+                ns.print("Waiting weaken time s: ", ns.getWeakenTime(target) / 1000);
+                await ns.sleep(ns.getWeakenTime(target));
             }
-            ns.print("Waiting weaken time s: ", ns.getWeakenTime(target) / 1000);
-            await ns.sleep(ns.getWeakenTime(target));
         }
 
         await ns.sleep(SLEEP_INTERVAL);
@@ -133,14 +127,15 @@ export async function prepareGrowth(ns: NS, target: string): Promise<void> {
             const neededDeltaThreads = neededThreadsTotal - pendingGrowThreads;
 
             ns.print(`Start grow with thread=${neededDeltaThreads}`);
-            const runRes = execOnCluster(ns, GROW_SCRIPT, { threadOrOptions: neededDeltaThreads, args: [target] });
+            const runRes = execOnCluster(ns, GROW_SCRIPT, { threadOrOptions: neededDeltaThreads, args: [target], allowPartial: true });
             if (runRes.length === 0) {
-               ns.print("Busy servers possibly");
+                ns.print("Busy servers possibly");
                 await ns.sleep(ns.getGrowTime(target) / 10);
             } else {
-
-                const tWeaken = Math.ceil(neededDeltaThreads * DSEC_GROW / DSEC_WEAKEN);
-                execOnCluster(ns, WEAKEN_SCRIPT, {threadOrOptions: tWeaken, args: [target]});
+                const resultingThreads = psAll(ns).filter(p => runRes.some(pid => p.pid)).map(p => p.threads).reduce((total, val) => total + val, 0);
+                const tWeaken = Math.ceil(resultingThreads * DSEC_GROW / DSEC_WEAKEN);
+                ns.print("Trying to compensate for ", resultingThreads, " grow threads... tWeaken=", tWeaken)
+                execOnCluster(ns, WEAKEN_SCRIPT, { threadOrOptions: tWeaken, args: [target], allowPartial: true });
 
                 ns.print("Waiting grow time s: ", ns.getGrowTime(target) / 1000);
                 await ns.sleep(ns.getGrowTime(target));

@@ -1,37 +1,9 @@
-import { NS, ProcessInfo } from "@ns";
+import { NS } from "@ns";
+import { scanAll } from "./scan";
+
 export * from "./connections";
-
-export type ProcessInfoPlus = ProcessInfo & { hostname: string }
-
-export function psAll(ns: NS): ProcessInfoPlus[] {
-    return Array.from(scanAll(ns))
-        .flatMap(hostname =>
-            ns.ps(hostname)
-                .map(p => ({ ...p, hostname })));
-}
-
-/**
- * Returns all reachable servers, starting from home.
- * @param ns 
- * @returns A set of all reachable servers (includes home)
- */
-export function scanAll(ns: NS, start: string = "home"): Set<string> {
-    const todo: string[] = [start];
-    const scanned = new Set<string>();
-    while (todo.length > 0) {
-        const srv = todo.shift()!;
-        const neighbours = ns.scan(srv);
-        scanned.add(srv);
-
-        neighbours.forEach(s => {
-            if (!scanned.has(s)) {
-                todo.push(s);
-            }
-        });
-    }
-
-    return scanned;
-}
+export * from "./ps";
+export * from "./scan";
 
 export function nukeAll(ns: NS) {
     const servers = scanAll(ns);

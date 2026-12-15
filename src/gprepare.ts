@@ -1,12 +1,18 @@
 import { NS } from "@ns";
 import { scanAll } from "./lib/globalutils";
 import { isPrepared } from "./lib/victimprep";
+import { getCluster } from "./lib/cluster";
+import { WEAKEN_SCRIPT } from "./lib/hacking/batch";
 
 
 const MAX_WEAKEN_TIME_PATIENCE_MS = 60 * 60 * 1000;
-const MAX_WEAKEN_THREADS = 100_000;
+const MAX_WEAKEN_THREADS_FR = 0.8;
 
 export async function main(ns: NS): Promise<void> {
+    const sRam = ns.getScriptRam(WEAKEN_SCRIPT);
+    const cluster = getCluster(ns, sRam);
+    const tMax = Math.floor(MAX_WEAKEN_THREADS_FR * cluster.ramMax / sRam);
+
     ns.disableLog("ALL");
     const player = ns.getPlayer();
     Array.from(scanAll(ns))
@@ -18,8 +24,8 @@ export async function main(ns: NS): Promise<void> {
             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
             const dSec = ns.getServerSecurityLevel(s.hostname) - ns.getServerMinSecurityLevel(s.hostname);
             const tWeaken = dSec / 0.05;
-            if (tWeaken > MAX_WEAKEN_THREADS) {
-                ns.tprint(`${s.hostname} > Skipped due to high weaken threads (thd=${wt / 1000}) `)
+            if (tWeaken > tMax) {
+                ns.tprint(`${s.hostname} > Skipped due to high weaken threads (thd=${tWeaken}) `)
                 return false;
             }
 

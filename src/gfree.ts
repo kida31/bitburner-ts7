@@ -29,7 +29,7 @@ export async function main(ns: NS): Promise<void> {
 
     function generateText() {
         const cluster = getCluster(ns, unit);
-        cluster.servers = cluster.servers.filter(s => s.ramMax > 0);
+        cluster.servers = cluster.servers.filter(s => s.ramMax > 0).sort((a, b) => b.ramMax - a.ramMax);
 
         const totalUsedPc = Math.min(1, (cluster.ramUsed / cluster.ramMax));
 

@@ -3,6 +3,8 @@ import { FindPaths, findPathTo, psAll, scanAll } from "./lib/globalutils";
 import { asTable } from "./lib/terminal/pretty";
 import { HACK_SCRIPT } from "./lib/hacking/batch";
 import { isPrepared } from "./lib/victimprep";
+import { runLogApp } from "./lib/globalutils/cli";
+import { singleInstance } from "./lib/magic";
 
 const HWGW_SCRIPT = "loopbatch.js"
 
@@ -16,13 +18,36 @@ export async function main(ns: NS): Promise<void> {
         ['h', false],
         ['all', false], // overrides all other filters. Show all.
         ['a', false],
+        ['h', false], // hold
     ]);
     const allOverride: boolean = data.all || data.a; // overrides some filter rules
 
     const maxDistance: number = Math.max(data.maxDistance, data.d, (allOverride ? 999 : -1));
     const showOwned: boolean = data.owned || data.o || allOverride;
-    const showUnhackable: boolean = data["unhackable"] || data.h || allOverride;
+    const showUnhackable: boolean = data["unhackable"] || data.h || allOverride; // unprofitable
+    const holdThat: boolean = data.h;
+    
+    ns.disableLog("ALL");
+    if (holdThat) {
+        await singleInstance(ns, "force");
+        await runLogApp(ns, {
+            getContent: async () => GScanTable({ ns, maxDistance, showOwned, showUnhackable }),
+            getTitle: async () => "gscan",
+        })
+    } else {
+        ns.tprint(
+            "INFO\n" + GScanTable({ ns, maxDistance, showOwned, showUnhackable })
+        );
+    }
+}
 
+function GScanTable({ ns, maxDistance, showOwned, showUnhackable }: {
+    ns: NS,
+    // allOverride: boolean,
+    maxDistance: number,
+    showOwned: boolean,
+    showUnhackable: boolean
+}) {
     const servers = Array.from(scanAll(ns));
     const asPercent = (f: number, prec: number = 1) => `${(f * 100).toFixed(prec)}%`
 
@@ -33,40 +58,36 @@ export async function main(ns: NS): Promise<void> {
         .sort((a, b) => distance[a] - distance[b])
         .filter(s => maxDistance < 0 || distance[s] < maxDistance)
         .filter(s => showOwned || !ns.getServer(s).purchasedByPlayer)
-        .filter(s => showUnhackable || (ns.hasRootAccess(s) && ns.getServerRequiredHackingLevel(s) <= ns.getHackingLevel()));
+        .filter(s => showUnhackable || (ns.hasRootAccess(s) && ns.getServerRequiredHackingLevel(s) <= ns.getHackingLevel() && ns.getServerMaxMoney(s) > 1));
 
     const ps = psAll(ns);
 
-    ns.tprint(
-        "INFO\n",
-        asTable(showedServers
-            .map(name => {
-                const srv = ns.getServer(name);
-                const minSec = ns.getServerMinSecurityLevel(name);
-                const curSec = ns.getServerSecurityLevel(name);
-                const isTargeted = ps
-                    .filter(p => p.filename === HACK_SCRIPT || p.filename === HWGW_SCRIPT)
-                    .filter(p => p.args[0] === name)
-                    .length > 0;
-                const data: any = {
-                    host: name,
-                    "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
-                    "money %": srv.moneyAvailable && srv.moneyMax ? asPercent(srv.moneyAvailable / srv.moneyMax) : "",
-                    "security %": asPercent(curSec / minSec),
-                    "RAM": srv.maxRam,
-                    "root": srv.hasAdminRights ? "yes" : "",
-                    "backdoor": srv.backdoorInstalled ? "yes" : "",
-                    "distance": distance[name],
-                    "reqHack": srv.requiredHackingSkill ?? "-",
-                    "targeted": isTargeted ? "x" : "",
-                    "prepped": isPrepared(ns, name) ? "x" : "",
-                };
-                if (!showUnhackable) {
-                    delete data.root
-                };
-                return data
-            })
-        ),
-        `Showing ${showedServers.length} out of ${servers.length} servers.`
-    );
+    return asTable(showedServers
+        .map(name => {
+            const srv = ns.getServer(name);
+            const minSec = ns.getServerMinSecurityLevel(name);
+            const curSec = ns.getServerSecurityLevel(name);
+            const isTargeted = ps
+                .filter(p => p.filename === HACK_SCRIPT || p.filename === HWGW_SCRIPT)
+                .filter(p => p.args[0] === name)
+                .length > 0;
+            const data: any = {
+                host: name,
+                "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
+                "money %": srv.moneyAvailable && srv.moneyMax ? asPercent(srv.moneyAvailable / srv.moneyMax) : "",
+                "security %": asPercent(curSec / minSec),
+                "RAM": srv.maxRam,
+                "root": srv.hasAdminRights ? "yes" : "",
+                "backdoor": srv.backdoorInstalled ? "yes" : "",
+                "distance": distance[name],
+                "reqHack": srv.requiredHackingSkill ?? "-",
+                "targeted": isTargeted ? "x" : "",
+                "prepped": isPrepared(ns, name) ? "x" : "",
+            };
+            if (!showUnhackable) {
+                delete data.root
+            };
+            return data
+        })
+    ) + `Showing ${showedServers.length} out of ${servers.length} servers.`
 }

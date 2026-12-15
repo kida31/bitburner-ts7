@@ -14,7 +14,7 @@ export const DSEC_WEAKEN = 0.05
 export const DSEC_GROW = 0.004;
 export const DSEC_HACK = 0.002;
 
-const HACK_TARGET_FRACTION = 0.50;
+const HACK_TARGET_FRACTION = 0.10;
 const MAX_THREADS_HACK = 10_000;
 
 export function planBatch(ns: NS, target: string): RunInfo[] {
@@ -92,4 +92,85 @@ function assert(b: boolean, msg: string) {
     if (!b) {
         throw Error(msg)
     }
+}
+
+export function planGW(
+    ns: NS,
+    target: string,
+    targetFraction: number = 1.0,
+    cleanupSecurity: boolean = false,
+): RunInfo[] {
+    const minDelayMs = 200;
+
+    ns.formulas.hacking.growPercent
+    // How much money we want to end up with (capped at maxMoney)
+    const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 1); // floor to avoid /0
+    const maxMoney = ns.getServerMaxMoney(target);
+    const desiredMoney = Math.min(maxMoney * targetFraction, maxMoney);
+
+    if (currentMoney >= desiredMoney) {
+        throw Error(
+            `Target ${target} already at or above desired money (${currentMoney} >= ${desiredMoney})`,
+        );
+    }
+
+    // Grow threads needed to reach desiredMoney
+    const growthReq = desiredMoney / currentMoney;
+    assert(growthReq > 1, "growthReq must be > 1");
+    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq));
+    assertPositiveNotZero(tGrow, "grow threads");
+
+    // Weaken threads to compensate for the grow's security increase
+    const growSecCost = tGrow * DSEC_GROW;
+    const tWeaken2 = Math.ceil(growSecCost / DSEC_WEAKEN);
+    assertPositiveNotZero(tWeaken2, "weaken2 threads");
+
+    // Optional: extra weaken pass to first return security to minimum
+    let tWeaken1 = 0;
+    if (cleanupSecurity) {
+        const secDelta = Math.max(
+            0,
+            ns.getServerSecurityLevel(target) - ns.getServerMinSecurityLevel(target),
+        );
+        tWeaken1 = Math.ceil(secDelta / DSEC_WEAKEN);
+    }
+
+    const gTime = ns.getGrowTime(target);
+    const wTime = ns.getWeakenTime(target);
+
+    const runs: RunInfo[] = [];
+
+    if (tWeaken1 > 0) {
+        // Three-phase: weaken1 (cleanup) → grow → weaken2 (post-grow fixup)
+        const cw1 = wTime;                 // weaken1 lands at wTime
+        const cg  = cw1 + minDelayMs;      // grow lands 200ms later
+        const cw2 = cw1 + 2 * minDelayMs;  // weaken2 lands 400ms after weaken1
+
+        const delayW1 = 0;
+        const delayG  = cg - gTime;
+        const delayW2 = cw2 - wTime;
+
+        assert(delayG  >= 0, `grow delay negative: ${delayG}`);
+        assert(delayW2 >= 0, `weaken2 delay negative: ${delayW2}`);
+
+        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW1], threads: tWeaken1 });
+        runs.push({ script: GROW_SCRIPT,   args: [target, delayG],  threads: tGrow });
+        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW2], threads: tWeaken2 });
+    } else {
+        // Two-phase: grow → weaken (weaken lands after grow so grow's
+        // security bump is cleaned up, not the other way around)
+        const cg = wTime;                 // grow lands at wTime
+        const cw = cg + minDelayMs;       // weaken lands 200ms after grow
+
+        const delayG = cg - gTime;
+        const delayW = cw - wTime;
+
+        assert(delayG >= 0, `grow delay negative: ${delayG}`);
+        assert(delayW >= 0, `weaken delay negative: ${delayW}`);
+
+        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW], threads: tWeaken2 });
+        runs.push({ script: GROW_SCRIPT,   args: [target, delayG], threads: tGrow });
+    }
+
+    return runs;
 }
