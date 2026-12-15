@@ -1,27 +1,43 @@
 const esbuild = require("esbuild");
 const fg = require("fast-glob");
+const chokidar = require("chokidar");
+const fs = require("node:fs");
+const path = require("node:path");
 
-async function main() {
+// Re-glob every build so added and deleted files are picked up without a restart.
+async function build() {
   const entryPoints = await fg("src/**/*.{ts,tsx}", {
     ignore: ["src/**/*.d.ts"],
   });
 
-  const ctx = await esbuild.context({
-    entryPoints,
-    outdir: "dist",
-    bundle: true,
-    platform: "browser",
-    format: "esm",
-    target: "es2020",
-    sourcemap: true,
-    logLevel: "info",
-  });
+  let result;
+  try {
+    result = await esbuild.build({
+      entryPoints,
+      outdir: "dist",
+      bundle: true,
+      platform: "browser",
+      format: "esm",
+      target: "es2020",
+      sourcemap: true,
+      logLevel: "info",
+      write: false,
+    });
+  } catch {
+    // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.
+    return;
+  }
 
-  await ctx.watch();
-  console.log("esbuild watching for changes...");
+  for (const file of result.outputFiles) {
+    fs.mkdirSync(path.dirname(file.path), { recursive: true });
+    fs.writeFileSync(file.path, file.contents);
+  }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Serialize builds so overlapping file events can't interleave writes.
+let chain = Promise.resolve();
+const queue = () => (chain = chain.then(build));
+
+queue();
+chokidar.watch("src", { ignoreInitial: true }).on("all", queue);
+console.log("esbuild watching for changes...");
