@@ -8,13 +8,12 @@
     "watch:init": "node build/init.js",
     "watch:all": "concurrently pnpm:watch:typecheck pnpm:watch:transpile pnpm:watch:local pnpm:watch:remote",
     "watch": "pnpm run watch:init && pnpm run watch:all",
-
     "watch:typecheck": "tsc --noEmit --watch --preserveWatchOutput"
   },
   "author": "hydroflame, Hoekstraa, based on work by SlyCedix",
   "devDependencies": {
-    "@types/react": "^18.3.32",
-    "@types/react-dom": "^18.3.7",
+    "@types/react": "^17.0.95",
+    "@types/react-dom": "^17.0.26",
     "bitburner-filesync": "^1.1.5",
     "chokidar": "^3.6.0",
     "concurrently": "^7.6.0",
@@ -22,5 +21,8 @@
     "fast-glob": "^3.3.3",
     "sync-directory": "^5.1.9",
     "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@tanstack/react-table": "^8.21.3"
   }
 }

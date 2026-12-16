@@ -1,2 +1,4 @@
 allowBuilds:
   esbuild: true
+# React is provided by the game at runtime (window.React), never installed.
+autoInstallPeers: false

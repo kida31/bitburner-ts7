@@ -22,6 +22,11 @@ async function build() {
       sourcemap: true,
       logLevel: "info",
       write: false,
+      // TanStack imports react directly; use the game's copy on window.
+      alias: {
+        react: path.resolve(__dirname, "../src/lib/react-shim.cjs"),
+      },
+      define: { "process.env.NODE_ENV": '"production"' },
     });
   } catch {
     // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.
