@@ -1,9 +1,8 @@
 import { NS } from "@ns";
-import { HOME_READ_SCRIPT as HOME_READ_SCRIPT } from "./config";
-import { HOME_WRITE_SCRIPT as HOME_WRITE_SCRIPT } from "./config";
+import { HOME_READ_SCRIPT as HOME_READ_SCRIPT } from "../script-paths";
+import { HOME_WRITE_SCRIPT as HOME_WRITE_SCRIPT } from "../script-paths";
 import { getPortNext } from "../communication/ports";
 import { type homeWrite } from "./homewrite";
-import { DB_SOURCE_FILE } from "./config";
 
 export type DBContent = { [key: string]: any };
 type HomeWriteReturnType = ReturnType<typeof homeWrite>;
@@ -76,4 +75,5 @@ export async function writeDbValueRemote(ns: NS, key: string, value: any): Promi
     } else {
         throw Error("Could not write key=value remotely.");
     }
-}
+}export const DB_SOURCE_FILE = ".db.json";
+

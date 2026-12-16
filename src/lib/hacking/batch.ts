@@ -1,14 +1,11 @@
 import { NS, ScriptArg } from "@ns";
+import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
 
 type RunInfo = {
     script: string,
     args: ScriptArg[],
     threads: number,
 }
-
-export const WEAKEN_SCRIPT = "scripts/weaken.js";
-export const HACK_SCRIPT = "scripts/hack.js";
-export const GROW_SCRIPT = "scripts/grow.js";
 
 export const DSEC_WEAKEN = 0.05
 export const DSEC_GROW = 0.004;

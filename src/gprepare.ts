@@ -2,7 +2,7 @@ import { NS } from "@ns";
 import { scanAll } from "./lib/globalutils";
 import { isPrepared } from "./lib/victimprep";
 import { getCluster } from "./lib/cluster";
-import { WEAKEN_SCRIPT } from "./lib/hacking/batch";
+import { WEAKEN_SCRIPT } from "./lib/script-paths";
 
 
 const MAX_WEAKEN_TIME_PATIENCE_MS = 60 * 60 * 1000;

@@ -1,11 +1,11 @@
 import { NS } from "@ns";
 import { getValue } from "./lib/communication/ports";
 import { execOnCluster, getCluster } from "./lib/cluster";
+import { SHARE_SCRIPT } from "./lib/script-paths";
 
 const GB_RESERVED = 1024 / 2;
 const GB_RESERVED_F = 0.1;
 const RAM_PREFERRED_F = 0.01;
-const SHARE_SCRIPT = "scripts/share.js";
 const KEY = "share.js"
 
 export async function main(ns: NS): Promise<void> {

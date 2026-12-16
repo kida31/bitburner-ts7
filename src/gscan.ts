@@ -1,12 +1,10 @@
 import { NS } from "@ns";
 import { FindPaths, findPathTo, psAll, scanAll } from "./lib/globalutils";
 import { asTable } from "./lib/terminal/pretty";
-import { HACK_SCRIPT } from "./lib/hacking/batch";
+import { HACK_SCRIPT, HWGW_SCRIPT } from "./lib/script-paths";
 import { isPrepared } from "./lib/victimprep";
-import { runLogApp } from "./lib/globalutils/cli";
+import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
-
-const HWGW_SCRIPT = "loopbatch.js"
 
 export async function main(ns: NS): Promise<void> {
     const data = ns.flags([

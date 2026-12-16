@@ -1,6 +1,6 @@
 import { NS } from "@ns";
 import { execOnCluster, getCluster } from "./lib/cluster";
-import { GROW_SCRIPT } from "./lib/hacking/batch";
+import { GROW_SCRIPT } from "./lib/script-paths";
 import { singleInstance } from "./lib/magic";
 
 export async function main(ns: NS): Promise<void> {

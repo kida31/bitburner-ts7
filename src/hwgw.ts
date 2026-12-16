@@ -1,6 +1,6 @@
 import { AutocompleteData, NS } from "@ns";
 import { planBatch } from "./lib/hacking/batch";
-import { execOnCluster, runOnCluster } from "./lib/cluster";
+import { execOnCluster } from "./lib/cluster";
 import { getPrepHeuristic, isPrepared } from "./lib/victimprep";
 
 export async function main(ns: NS): Promise<void> {

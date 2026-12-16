@@ -1,11 +1,10 @@
 import { NS, Player, ProcessInfo, Server } from "@ns";
 import { psAll, scanAll } from "./globalutils";
-import { execOnCluster, runOnCluster } from "./cluster";
-import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, HACK_SCRIPT } from "./hacking/batch";
+import { execOnCluster } from "./cluster";
+import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN } from "./hacking/batch";
+import { GROW_SCRIPT, HACK_SCRIPT, WEAKEN_SCRIPT } from "./script-paths";
 
 const SLEEP_INTERVAL = 500;
-const WEAKEN_SCRIPT = "scripts/weaken.js";
-const GROW_SCRIPT = "scripts/grow.js"
 
 function getPendingScripts(ns: NS, scriptName: string, target: string): ProcessInfo[] {
     const servers = scanAll(ns);
