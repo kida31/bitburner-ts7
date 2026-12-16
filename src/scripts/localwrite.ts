@@ -1,6 +1,6 @@
 import { NS } from "@ns";
-import { writeDbValue } from "../lib/db/operations";
 import { setPidPort } from "../lib/communication/ports";
+import { setValueLocal } from "../lib/storage/storage";
 
 export async function main(ns: NS): Promise<void> {
     if (ns.getHostname() !== "home") {
@@ -13,17 +13,24 @@ export async function main(ns: NS): Promise<void> {
         ns.exit();
     }
 
-    const [key, value, ..._] = ns.args;
+    const [key, valueString, ..._] = ns.args;
 
     if (typeof key !== "string") {
         ns.tprint("ERROR Key must be a string");
         ns.exit();
     }
 
+    if (typeof valueString !== "string") {
+        ns.tprint("ERROR value must be a string");
+        ns.exit();
+    }
+
+    const value = JSON.parse(valueString as string);
+
     setPidPort<boolean>(ns, homeWrite(ns, key, value));
 }
 
 export function homeWrite(ns: NS, key: string, value: any): boolean {
-    writeDbValue(ns, key, value);
+    setValueLocal(ns, key, value);
     return true;
 }

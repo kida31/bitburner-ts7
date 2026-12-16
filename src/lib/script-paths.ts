@@ -1,10 +1,14 @@
 export const WEAKEN_SCRIPT = "scripts/weaken.js";
 export const HACK_SCRIPT = "scripts/hack.js";
 export const GROW_SCRIPT = "scripts/grow.js";
+
 export const HWGW_SCRIPT = "loopbatch.js";
 export const SHARE_SCRIPT = "scripts/share.js";
-export const HOME_READ_SCRIPT = "scripts/homeread.js";
-export const HOME_WRITE_SCRIPT = "scripts/homewrite.js";
+
+export const HOME_READ_SCRIPT = "scripts/localreadfull.js";
+export const HOME_WRITE_SCRIPT = "scripts/localwrite.js";
+export const HOME_WRITEFULL_SCRIPT = "scripts/localwritefull.js";
+
 export const LOOPBATCH_SCRIPT = "loopbatch.js";
 export const AUTOSTART_SCRIPTS = [
     "autostart/nukeall.js",

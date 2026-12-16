@@ -1,12 +1,13 @@
 import { NS } from "@ns";
-import { loadDb } from "../lib/db/operations";
 import { setPidPort } from "../lib/communication/ports";
+import { getStorageLocal } from "../lib/storage";
 
 export async function main(ns: NS): Promise<void> {
     if (ns.getHostname() !== "home") {
         ns.tprint("ERROR Can only run this from home");
         ns.exit();
     }
-    const db = loadDb(ns);
+
+    const db = getStorageLocal(ns)
     setPidPort(ns, db);
 }

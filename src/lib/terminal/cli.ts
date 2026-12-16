@@ -223,7 +223,7 @@ export function createCLI(config: CLIConfig) {
             return;
         }
 
-        if (cmd.run && command.startsWith("-")) {
+        if (cmd.run) {
             await runCommand(ns, cmd, args, name);
             return;
         }
