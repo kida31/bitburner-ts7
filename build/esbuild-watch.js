@@ -6,37 +6,37 @@ const path = require("node:path");
 
 // Re-glob every build so added and deleted files are picked up without a restart.
 async function build() {
-  const entryPoints = await fg("src/**/*.{ts,tsx}", {
-    ignore: ["src/**/*.d.ts"],
-  });
-
-  let result;
-  try {
-    result = await esbuild.build({
-      entryPoints,
-      outdir: "dist",
-      bundle: true,
-      platform: "browser",
-      format: "esm",
-      target: "es2020",
-      sourcemap: true,
-      logLevel: "info",
-      write: false,
-      // TanStack imports react directly; use the game's copy on window.
-      alias: {
-        react: path.resolve(__dirname, "../src/lib/react-shim.cjs"),
-      },
-      define: { "process.env.NODE_ENV": '"production"' },
+    const entryPoints = await fg("src/**/*.{ts,tsx}", {
+        ignore: ["src/**/*.d.ts", "src/lib/react.ts"],
     });
-  } catch {
-    // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.
-    return;
-  }
 
-  for (const file of result.outputFiles) {
-    fs.mkdirSync(path.dirname(file.path), { recursive: true });
-    fs.writeFileSync(file.path, file.contents);
-  }
+    let result;
+    try {
+        result = await esbuild.build({
+            entryPoints,
+            outdir: "dist",
+            bundle: true,
+            platform: "browser",
+            format: "esm",
+            target: "es2020",
+            sourcemap: true,
+            logLevel: "info",
+            write: false,
+            // TanStack imports react directly; use the game's copy on window.
+            alias: {
+                react: path.resolve(__dirname, "../build/react-shim.cjs"),
+            },
+            define: { "process.env.NODE_ENV": '"production"' },
+        });
+    } catch {
+        // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.
+        return;
+    }
+
+    for (const file of result.outputFiles) {
+        fs.mkdirSync(path.dirname(file.path), { recursive: true });
+        fs.writeFileSync(file.path, file.contents);
+    }
 }
 
 // Serialize builds so overlapping file events can't interleave writes.

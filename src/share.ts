@@ -6,12 +6,12 @@ import { SHARE_SCRIPT } from "./lib/script-paths";
 const GB_RESERVED = 1024 / 2;
 const GB_RESERVED_F = 0.1;
 const RAM_PREFERRED_F = 0.01;
-const KEY = "share.js"
+const DB_KEY = "share.js"
 
 export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
 
-  const tracked: { threads: number, ttl: number }[] = getValue(ns, KEY) ?? [];
+  const tracked: { threads: number, ttl: number }[] = getValue(ns, DB_KEY) ?? [];
 
   const baseCost = ns.getScriptRam(SHARE_SCRIPT)
   if (baseCost < 1) {

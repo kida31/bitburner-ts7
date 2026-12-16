@@ -1,7 +1,5 @@
 import { AutocompleteData, NS } from "@ns";
-import { CloudUpgradeOption, sortedUpgradeOptions, calcOptions, autoPurchase } from "./lib/cloud-servers";
-
-
+import { autoPurchase } from "./lib/cloud-servers";
 
 export async function main(ns: NS): Promise<void> {
     autoPurchase(ns, 1.0);

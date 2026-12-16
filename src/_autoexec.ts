@@ -1,11 +1,6 @@
 import { NS } from "@ns";
-
-const STARTUP_DIR = "autostart/"
-const SCRIPTS = [
-    "nukeall.js",
-    "startbb.js",
-] as const;
+import { AUTOSTART_SCRIPTS } from "./lib/script-paths";
 
 export async function main(ns: NS): Promise<void> {
-    SCRIPTS.map(s => STARTUP_DIR + s).forEach(s => ns.run(s));
+    AUTOSTART_SCRIPTS.map((s) => s).forEach((s) => ns.run(s));
 }

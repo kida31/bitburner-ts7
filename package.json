@@ -19,6 +19,8 @@
     "concurrently": "^7.6.0",
     "esbuild": "^0.28.2",
     "fast-glob": "^3.3.3",
+    "oxfmt": "^0.83.0",
+    "oxlint": "^1.98.0",
     "sync-directory": "^5.1.9",
     "typescript": "^7.0.2"
   },

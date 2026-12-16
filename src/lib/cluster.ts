@@ -2,20 +2,20 @@ import { NS, ScriptArg, Server } from "@ns";
 import { scanAll } from "./globalutils";
 
 type ServerRamInfo = {
-    hostname: string,
-    ramMax: number,
-    ramUsed: number,
-    ramAvailable: number,
-    ramReserved?: number,
-    cores: Server["cpuCores"],
-}
+    hostname: string;
+    ramMax: number;
+    ramUsed: number;
+    ramAvailable: number;
+    ramReserved?: number;
+    cores: Server["cpuCores"];
+};
 
-export type Cluster = {
+type ClusterInfo = {
     ramMax: number;
     ramUsed: number;
     ramAvailable: number;
     servers: ServerRamInfo[];
-}
+};
 
 type ClusterRunOptions = {
     threadOrOptions?: Parameters<NS["exec"]>[2];
@@ -23,23 +23,22 @@ type ClusterRunOptions = {
     allowPartial?: boolean;
 };
 
-
 const RESERVED_RAM: {
-    [hostname: string]: number | undefined
+    [hostname: string]: number | undefined;
 } = {
-    "home": 32,
-}
+    home: 32,
+};
 
 function sumArray(arr: number[]): number {
     return arr.reduce((total, num) => total + num, 0);
 }
 
-export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
+export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
     const servers = Array.from(scanAll(ns))
-        .filter(s => ns.hasRootAccess(s))
-        .map(s => ns.getServer(s));
+        .filter((s) => ns.hasRootAccess(s))
+        .map((s) => ns.getServer(s));
 
-    const ramPerServer: Cluster["servers"] = servers.map(s => {
+    const ramPerServer: ClusterInfo["servers"] = servers.map((s) => {
         const ramReserved = RESERVED_RAM[s.hostname] ?? 0;
         const ramMax = Math.max(s.maxRam - ramReserved, 0);
         const ramUsed = s.ramUsed;
@@ -48,15 +47,22 @@ export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
 
         const limitedRamAvailable = quantizeValue(rawAvailable, minimalRamUnit);
 
-        return { hostname: s.hostname, ramMax, ramUsed, ramAvailable: limitedRamAvailable, ramReserved, cores }
+        return {
+            hostname: s.hostname,
+            ramMax,
+            ramUsed,
+            ramAvailable: limitedRamAvailable,
+            ramReserved,
+            cores,
+        };
     });
 
     return {
-        ramMax: sumArray(ramPerServer.map(s => s.ramMax)),
-        ramUsed: sumArray(ramPerServer.map(s => s.ramUsed)),
-        ramAvailable: sumArray(ramPerServer.map(s => s.ramAvailable)),
-        servers: ramPerServer
-    }
+        ramMax: sumArray(ramPerServer.map((s) => s.ramMax)),
+        ramUsed: sumArray(ramPerServer.map((s) => s.ramUsed)),
+        ramAvailable: sumArray(ramPerServer.map((s) => s.ramAvailable)),
+        servers: ramPerServer,
+    };
 
     function quantizeValue(value: number, unit?: number): number {
         if (!unit) {
@@ -66,91 +72,176 @@ export function getCluster(ns: NS, minimalRamUnit?: number): Cluster {
     }
 }
 
+// --- Validation helpers ---
 
-export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number[] {
-    const {
-        threadOrOptions = 1,
-        args = [],
-        allowPartial = false,
-    } = opts;
-    ns.disableLog("ALL");
+function resolveThreadCount(
+    script: string,
+    threadOrOptions: ClusterRunOptions["threadOrOptions"],
+): number {
+    const threads =
+        typeof threadOrOptions === "number" ? threadOrOptions : (threadOrOptions?.threads ?? 1);
 
-    if (!ns.fileExists(script, "home")) {
-        throw Error(`[cluster:script-missing] '${script}' not found on home`);
-    }
-
-    const threads = typeof threadOrOptions === "number" ? threadOrOptions : (threadOrOptions.threads ?? 1);
     if (!Number.isInteger(threads) || threads < 1) {
         throw Error(`[cluster:bad-threads] invalid thread count ${threads} for '${script}'`);
     }
+    return threads;
+}
 
-    const scriptRamBase = ns.getScriptRam(script, "home");
-    if (!(scriptRamBase > 0)) {
-        throw Error(`[cluster:script-zero-ram] '${script}' costs ${scriptRamBase}GB on home (not a script?)`);
+function assertScriptExistsOnHome(ns: NS, script: string): void {
+    if (!ns.fileExists(script, "home")) {
+        throw Error(`[cluster:script-missing] '${script}' not found on home`);
     }
-    const workloadRam = scriptRamBase * threads;
+}
 
-    const cluster = getCluster(ns, scriptRamBase);
+function getScriptRamBase(ns: NS, script: string): number {
+    const ram = ns.getScriptRam(script, "home");
+    if (!(ram > 0)) {
+        throw Error(`[cluster:script-zero-ram] '${script}' costs ${ram}GB on home (not a script?)`);
+    }
+    return ram;
+}
 
-    // Target logic. Pick smallest available RAM space that fits workload
-    cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable); // Ascending available
+/**
+ * Early-out check before we even try to distribute. Returns false (after printing
+ * a WARN) when the cluster can't satisfy the requested mode.
+ */
+function clusterCanFit(
+    ns: NS,
+    cluster: ClusterInfo,
+    script: string,
+    threads: number,
+    scriptRamBase: number,
+    workloadRam: number,
+    allowPartial: boolean,
+): boolean {
     if (allowPartial) {
-        // Only needs to end early if not even a single script fits.
         if (cluster.ramAvailable < scriptRamBase || cluster.servers.length === 0) {
-            ns.print(`WARN [cluster:no-fit-partial] '${script}' needs at least ${scriptRamBase}GB, cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`);
-            return [];
+            ns.print(
+                `WARN [cluster:no-fit-partial] '${script}' needs at least ${scriptRamBase}GB, ` +
+                    `cluster free ${cluster.ramAvailable}GB (${cluster.servers.length} rooted servers)`,
+            );
+            return false;
         }
-    } else {
-        if (cluster.ramAvailable < workloadRam) {
-            ns.print(`WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, cluster free ${cluster.ramAvailable}GB rooted servers)`);
-            return [];
-        }
+    } else if (cluster.ramAvailable < workloadRam) {
+        ns.print(
+            `WARN [cluster:no-fit] '${script}' x${threads} needs ${workloadRam}GB, ` +
+                `cluster free ${cluster.ramAvailable}GB rooted servers)`,
+        );
+        return false;
     }
+    return true;
+}
 
-    let threadsTodo = threads;
+// --- Per-iteration selection / placement helpers ---
+
+function filterAvailableServers(cluster: ClusterInfo): void {
+    cluster.servers = cluster.servers.filter((s) => s.ramAvailable > 0);
+}
+
+function pickDestination(cluster: ClusterInfo, scriptRamBase: number): ServerRamInfo | undefined {
+    return cluster.servers.find((s) => s.ramAvailable >= scriptRamBase);
+}
+
+function ensureScriptOnHost(ns: NS, script: string, hostname: string): void {
+    if (hostname !== "home" && !ns.scp(script, hostname, "home")) {
+        throw Error(`[cluster:scp-failed] '${script}' home -> ${hostname}`);
+    }
+    if (!ns.fileExists(script, hostname)) {
+        throw Error(`[cluster:script-missing] '${script}' not on ${hostname} after scp`);
+    }
+}
+
+/**
+ * Single-host exec with centralized error handling. Caller is expected to have
+ * already verified RAM availability; we only translate ns.exec's failure modes.
+ */
+function execThreadsOnHost(
+    ns: NS,
+    script: string,
+    hostname: string,
+    threads: number,
+    workloadRam: number,
+    freeRam: number,
+    args: ScriptArg[],
+): number {
+    let pid: number;
+    try {
+        pid = ns.exec(script, hostname, threads, ...args);
+    } catch (e) {
+        throw Error(
+            `[cluster:exec-threw] '${script}' x${threads} on ${hostname}: ` +
+                `${e instanceof Error ? e.message : e}`,
+        );
+    }
+    if (pid === 0) {
+        throw Error(
+            `[cluster:exec-failed] '${script}' x${threads} on ${hostname} ` +
+                `(needs ${workloadRam}GB, free ${freeRam}GB) args=${JSON.stringify(args)}`,
+        );
+    }
+    return pid;
+}
+
+// --- Distribution loop ---
+
+function distributeAcrossCluster(
+    ns: NS,
+    script: string,
+    totalThreads: number,
+    scriptRamBase: number,
+    workloadRam: number,
+    args: ScriptArg[],
+    allowPartial: boolean,
+): number[] {
     const pids: number[] = [];
+    let threadsTodo = totalThreads;
+
     while (threadsTodo > 0) {
         const cluster = getCluster(ns, scriptRamBase);
-        cluster.servers = cluster.servers.filter(s => s.ramAvailable > 0);
-        const destination = cluster.servers.filter(s => s.ramAvailable >= scriptRamBase)[0];
+        filterAvailableServers(cluster);
+        const destination = pickDestination(cluster, scriptRamBase);
 
+        // Preserved ordering: the "out of RAM, bail early" check runs even when
+        // destination is undefined, so partial runs can exit cleanly.
         if (cluster.ramAvailable < 1 && allowPartial) {
             break;
         }
 
-        if (!!!destination) {
-            throw Error(`[cluster:] Expected a viable host. Got undefined.\n`
-                + `Workload:${ns.format.ram(workloadRam)} / ${ns.format.ram(cluster.ramAvailable)}\n`
-                + `${pids}`
-                + JSON.stringify(cluster));
+        if (!destination) {
+            throw Error(
+                `[cluster:] Expected a viable host. Got undefined.\n` +
+                    `Workload:${ns.format.ram(workloadRam)} / ${ns.format.ram(cluster.ramAvailable)}\n` +
+                    `${pids}` +
+                    JSON.stringify(cluster),
+            );
         }
 
-        const thisThreads = Math.min(threadsTodo, Math.floor(destination.ramAvailable / scriptRamBase));
-
+        const thisThreads = Math.min(
+            threadsTodo,
+            Math.floor(destination.ramAvailable / scriptRamBase),
+        );
         if (thisThreads === 0) {
             throw Error(`[cluster:distributed-failed] RAM Thread fit failed.`);
         }
 
-        if (destination.hostname !== "home" && !ns.scp(script, destination.hostname, "home")) {
-            throw Error(`[cluster:scp-failed] '${script}' home -> ${destination.hostname}`);
-        }
+        ensureScriptOnHost(ns, script, destination.hostname);
 
-        if (!ns.fileExists(script, destination.hostname)) {
-            throw Error(`[cluster:script-missing] '${script}' not on ${destination.hostname} after scp`);
-        }
         const thisWorkload = scriptRamBase * thisThreads;
+        ns.print(
+            `Running '${script}' (${thisWorkload}GB) on ${destination.hostname} ` +
+                `(${destination.ramUsed}/${destination.ramMax}GB) x${thisThreads} ` +
+                `args:${JSON.stringify(args)}`,
+        );
 
-        ns.print(`Running '${script}' (${thisWorkload}GB) on ${destination.hostname} (${destination.ramUsed}/${destination.ramMax}GB) x${thisThreads} args:${JSON.stringify(args)}`);
-
-        let pid: number;
-        try {
-            pid = ns.exec(script, destination.hostname, thisThreads, ...args);
-        } catch (e) {
-            throw Error(`[cluster:exec-threw] '${script}' x${thisThreads} on ${destination.hostname}: ${e instanceof Error ? e.message : e}`);
-        }
-        if (pid === 0) {
-            throw Error(`[cluster:exec-failed] '${script}' x${thisThreads} on ${destination.hostname} (needs ${thisWorkload}GB, free ${destination.ramAvailable}GB) args=${JSON.stringify(args)}`);
-        }
+        const pid = execThreadsOnHost(
+            ns,
+            script,
+            destination.hostname,
+            thisThreads,
+            thisWorkload,
+            destination.ramAvailable,
+            args,
+        );
         pids.push(pid);
         threadsTodo -= thisThreads;
     }
@@ -158,3 +249,35 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
     return pids;
 }
 
+// --- Public entry point ---
+
+export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number[] {
+    const { threadOrOptions = 1, args = [], allowPartial = false } = opts;
+    ns.disableLog("ALL");
+
+    assertScriptExistsOnHome(ns, script);
+    const threads = resolveThreadCount(script, threadOrOptions);
+    const scriptRamBase = getScriptRamBase(ns, script);
+    const workloadRam = scriptRamBase * threads;
+
+    // NOTE: preserved from original. This sort mutates the object returned by
+    // getCluster, but the loop below always re-fetches & re-filters, so it's
+    // effectively dead. Kept to avoid any chance of behavior change in case
+    // getCluster caches/returns a shared reference.
+    const cluster = getCluster(ns, scriptRamBase);
+    cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable);
+
+    if (!clusterCanFit(ns, cluster, script, threads, scriptRamBase, workloadRam, allowPartial)) {
+        return [];
+    }
+
+    return distributeAcrossCluster(
+        ns,
+        script,
+        threads,
+        scriptRamBase,
+        workloadRam,
+        args,
+        allowPartial,
+    );
+}

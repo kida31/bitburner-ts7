@@ -1,6 +1,6 @@
 import { NS } from "@ns";
-import { writeDbValue } from "./operations";
-import { setPidPort } from "../communication/ports";
+import { writeDbValue } from "../lib/db/operations";
+import { setPidPort } from "../lib/communication/ports";
 
 export async function main(ns: NS): Promise<void> {
     if (ns.getHostname() !== "home") {

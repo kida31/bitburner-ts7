@@ -7,8 +7,8 @@ export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force");
     ns.print("Hello World");
     const INTERVAL_MS = 800;
-    while(true) {
-        ns.print("Starting hwgw.")
+    while (true) {
+        ns.print("Starting hwgw.");
         await runHwgw(ns);
         await ns.sleep(INTERVAL_MS);
     }
@@ -20,5 +20,5 @@ export async function main(ns: NS): Promise<void> {
  * @returns {string[]} - the array of possible autocomplete options
  */
 export function autocomplete(data: AutocompleteData, args: []) {
-  return data.servers;
+    return data.servers;
 }
