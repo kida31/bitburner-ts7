@@ -1,11 +1,16 @@
+/**
+ * Utility "hooks" (react) or "magic command" (jupyter) to quickly modify script behaviour
+ */
 import { NS } from "@ns";
 import { psAll } from "./globalutils";
 
 type SingleInstanceOptions = {
     verbose?: boolean; // default: false
     context?: "global" | "server"; // unique globally or per server instance; default: global
+    ignoreArgs?: boolean; // considers other scripts "the same" regardless of their arguments. (only script name)
 }
 
+/** Behaviour to limit script to a single instance. */
 export async function singleInstance(
     ns: NS,
     mode: "force" | "ignore" | "prompt",
@@ -15,6 +20,7 @@ export async function singleInstance(
     const {
         verbose = false,
         context = "global",
+        ignoreArgs = false,
     } = options;
 
     const thisName = ns.getScriptName();
@@ -25,7 +31,7 @@ export async function singleInstance(
     const psList = psAll(ns).filter(p =>
         p.filename === thisName &&
         p.pid !== thisPid &&
-        JSON.stringify(p.args) === JSON.stringify(ns.args) &&
+        (ignoreArgs || JSON.stringify(p.args) === JSON.stringify(ns.args)) &&
         (context === "global" || p.hostname === thisHostname)
     );
 

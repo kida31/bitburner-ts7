@@ -1,7 +1,7 @@
 import { NS } from "@ns";
 import { HOME_READ_SCRIPT as HOME_READ_SCRIPT } from "./config";
 import { HOME_WRITE_SCRIPT as HOME_WRITE_SCRIPT } from "./config";
-import { getPort, getPortNext } from "../communication/ports";
+import { getPortNext } from "../communication/ports";
 import { type homeWrite } from "./homewrite";
 import { DB_SOURCE_FILE } from "./config";
 

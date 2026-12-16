@@ -1,4 +1,4 @@
-import { NS, ProcessInfo } from "@ns";
+import { NS, Player, ProcessInfo, Server } from "@ns";
 import { psAll, scanAll } from "./globalutils";
 import { execOnCluster, runOnCluster } from "./cluster";
 import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, HACK_SCRIPT } from "./hacking/batch";
@@ -20,6 +20,41 @@ function getPendingScripts(ns: NS, scriptName: string, target: string): ProcessI
 
 function getPendingWeakens(ns: NS, target: string): ProcessInfo[] {
     return getPendingScripts(ns, WEAKEN_SCRIPT, target);
+}
+
+
+export function calcDesirabilityHeuristic(ns: NS, s: Server, p: Player): number {
+    const pHackLv = ns.getHackingLevel();
+    if (s.requiredHackingSkill === undefined || s.requiredHackingSkill > p.skills.hacking) {
+        return 0;
+    }
+
+    const weakenRam = ns.getScriptRam(WEAKEN_SCRIPT);
+    const weakenTime = ns.getWeakenTime(s.hostname);
+    ns.formulas.hacking.weakenTime(s, p)
+    
+    
+    return 0;
+    // if (s.)
+    //         .map(s => ns.getServer(s))
+    //         .filter(s => s.hostname !== "home" && !s.purchasedByPlayer)
+    //         .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking && s.hasAdminRights)
+    //         .filter(s => !isPrepared(ns, s.hostname))
+    //         .filter(s => {
+    //             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
+    //             const dSec = ns.getServerSecurityLevel(s.hostname) - ns.getServerMinSecurityLevel(s.hostname);
+    //             const tWeaken = dSec / 0.05;
+    //             if (tWeaken > tMax) {
+    //                 ns.tprint(`${s.hostname} > Skipped due to high weaken threads (thd=${tWeaken}) `)
+    //                 return false;
+    //             }
+    
+    //             if (wt > MAX_WEAKEN_TIME_PATIENCE_MS) {
+    //                 ns.tprint(`${s.hostname} > Skipped due to long weaken time (t=${wt / 1000}s) `)
+    //                 return false;
+    //             } else {
+    //                 return true;
+    //             }
 }
 
 /** Running full weaken until minimum is viable */

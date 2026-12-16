@@ -1,7 +1,10 @@
 import { NS } from "@ns";
 import { getValue } from "./lib/communication/ports";
+import { execOnCluster, getCluster } from "./lib/cluster";
 
-const GB_RESERVED = 1024 * 1024;
+const GB_RESERVED = 1024 / 2;
+const GB_RESERVED_F = 0.1;
+const RAM_PREFERRED_F = 0.01;
 const SHARE_SCRIPT = "scripts/share.js";
 const KEY = "share.js"
 
@@ -16,28 +19,47 @@ export async function main(ns: NS): Promise<void> {
   }
 
   while (true) {
-    const used = ns.getServerUsedRam();
-    const max = ns.getServerMaxRam();
-    const available = max - used;
+    ns.print("Checking for available ram...");
+    const cluster = getCluster(ns);
 
-    const sharable = Math.max(0, available - GB_RESERVED);
-    const threads = Math.floor(sharable / baseCost);
+    const ramPreferred = Math.ceil(cluster.ramMax * RAM_PREFERRED_F);
+    const doNotTouchRam = Math.max(cluster.ramMax * GB_RESERVED_F, GB_RESERVED);
 
-    if (threads > 0) {
-      ns.print("Running t=", threads, " share threads.")
-      ns.run(SHARE_SCRIPT, threads);
-      tracked.push({
-        threads: threads,
-        ttl: 10,
-      })
+    let sharableRam = 0;
+    if (doNotTouchRam < cluster.ramAvailable) {
+      if (cluster.ramAvailable < GB_RESERVED) {
+        // pass
+      } else {
+        sharableRam = ramPreferred;
+        // assert
+        if (ramPreferred > cluster.ramAvailable) throw Error("Unexpected. PreferredRAM > available");
+      }
+    } else {
+      sharableRam = Math.max(0, cluster.ramAvailable - doNotTouchRam);
+    }
+    
+    const threads = Math.floor(sharableRam / baseCost);
+
+    if (threads > 1) {
+      // ns.print("Running t=", threads, " share threads.")
+      const pids = execOnCluster(ns, SHARE_SCRIPT, { threadOrOptions: threads });
+      if (pids.length > 0) {
+        tracked.push({
+          threads: threads,
+          ttl: 10,
+        })
+      }
+    } else {
+      ns.print("Busy bees.");
     }
 
-    await ns.sleep(1_000);
+    await ns.sleep(2_000);
     tracked.forEach(obj => obj.ttl -= 1);
     while (tracked[0] && tracked[0].ttl < 1) {
       tracked.shift()
     }
-    const text = `share.js - Sharing t=${tracked.reduce((total, obj) => total + obj.threads, 0)} power=${ns.getSharePower().toFixed(2)}`
+    const utilizedThreads = tracked.reduce((total, obj) => total + obj.threads, 0);
+    const text = `share.js - Sharing t=${utilizedThreads}=${ns.format.ram(utilizedThreads * baseCost)} power=${ns.getSharePower().toFixed(2)}`
     ns.ui.setTailTitle(text);
   }
 }

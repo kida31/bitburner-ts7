@@ -37,7 +37,8 @@ function formatValue(value: unknown): {
 export function asTable(
     arr: unknown[],
     columns: string[] = [],
-    showRemaining: boolean = true
+    showRemaining: boolean = true,
+    replacer?: (col: string, val: any) => string,
 ): string {
     const allColumns = new Set<string>();
     const columnSizes = new Map<string, number>();
@@ -95,7 +96,9 @@ export function asTable(
         const record = obj as TableRow;
 
         orderedColumns.forEach(key => {
-            const { text: value, alignRight } = formatValue(record[key]);
+            const originalValue = replacer === undefined ? record[key] : replacer(key, record[key]);
+            const { text: value, alignRight } = formatValue(originalValue);
+            
             const width = columnSizes.get(key)!;
 
             text += alignRight
