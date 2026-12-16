@@ -26,6 +26,13 @@ export function calcScoreLevelWeighted(ns: NS, hostname: string): number {
     return calcSimpleScore(ns, hostname) * weight;
 }
 
+function hackPercent(ns: NS, server: Server, player: Player) {
+    if (isFormulasUnlocked(ns)) {
+        return ns.formulas.hacking.hackPercent(server, player);
+    }
+    return ns.hackAnalyze(server.hostname);
+}
+
 export function calcScoreWIP(ns: NS, s: number, hostname: string, cores: number = 1) {
     const server = ns.getServer(hostname);
     const player = ns.getPlayer();
@@ -37,12 +44,13 @@ export function calcScoreWIP(ns: NS, s: number, hostname: string, cores: number 
     Income E = c·s·M;
     RAM-seconds R = t_h·(1.7H + 1.75·3.2·G + 1.75·4·W). 
     */
-    const hackPercent = ns.formulas.hacking.hackPercent(server, player);
+
+    const p = hackPercent(ns, server, player);
     const maxMoney = server.moneyMax as number;
     const c = hackChance(ns, server, player);
     const t_h = hackTime(ns, server, player);
 
-    const H = Math.round(s / hackPercent);
+    const H = Math.round(s / p);
     const G = Math.ceil(1.01 * growThreads(ns, server, player, maxMoney));
     const W1 = Math.ceil(1.02 * 0.002 * H / weakenEffect(ns, 1, cores));
     const W2 = Math.ceil(1.02 * 0.004 * G / weakenEffect(ns, 1, cores));
