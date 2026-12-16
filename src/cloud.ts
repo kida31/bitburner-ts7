@@ -9,13 +9,13 @@ const cli = createCLI({
         buy: {
             description: "Buy upgrades and servers until budget is empty.",
             run(ns, args, _flags) {
-                const f = args ? (args[0] as number) : 0.9;
+                const f = args.length > 0 ? (args[0] as number) : 0.9;
                 autoPurchase(ns, f);
             },
         },
     },
     run(ns, args, _flags) {
-        const f = args ? (args[0] as number) : 0.9;
+        const f = args.length > 0 ? (args[0] as number) : 0.9;
         const est = estimatePurchase(ns, f);
         if (!est) {
             ns.tprint("NO ESTIMATE: no upgrades fit the budget.");
