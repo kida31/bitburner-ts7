@@ -1,14 +1,39 @@
 import { AutocompleteData, NS } from "@ns";
-import { autoPurchase } from "./lib/cloud-servers";
+import { autoPurchase, estimatePurchase } from "./lib/cloud-servers";
+import { createCLI } from "./lib/terminal/cli";
+
+const cli = createCLI({
+    name: "Cloud Server Purchases",
+    description: "Helper to buy cloud servers and upgrades",
+    commands: {
+        buy: {
+            description: "Buy upgrades and servers until budget is empty.",
+            run(ns, args, _flags) {
+                const f = args ? (args[0] as number) : 0.9;
+                autoPurchase(ns, f);
+            },
+        },
+    },
+    run(ns, args, _flags) {
+        const f = args ? (args[0] as number) : 0.9;
+        const est = estimatePurchase(ns, f);
+        if (!est) {
+            ns.tprint("NO ESTIMATE: no upgrades fit the budget.");
+        } else {
+            const { cost, gain } = est;
+            ns.tprint(`INFO Estimate: +${ns.format.ram(gain)} for ${ns.format.money(cost)}.`);
+        }
+    },
+});
 
 export async function main(ns: NS): Promise<void> {
-    autoPurchase(ns, 1.0);
+    await cli.run(ns);
 }
 
 /**
- * @param {AutocompleteData} data - context about the game, useful when autocompleting
- * @param {string[]} args - current arguments, not including "run script.js"
- * @returns {string[]} - the array of possible autocomplete options
+@param {AutocompleteData} data - context about the game, useful when autocompleting
+@param {string[]} args - current arguments, not including "run script.js"
+@returns {string[]} - the array of possible autocomplete options
  */
 export function autocomplete(data: AutocompleteData, args: []) {
     return data.servers;

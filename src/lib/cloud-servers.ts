@@ -1,8 +1,7 @@
-
 import { NS } from "@ns";
 
 export type CloudUpgradeOption = {
-    type: "purchase" | "upgrade",
+    type: "purchase" | "upgrade";
     cost: number;
     ramGain: number;
     value: number; // ram per dollar
@@ -14,7 +13,7 @@ const DEFAULT_RAM_FOR_PURCHASE = 16;
 
 export function renameAll(ns: NS, baseName: string) {
     let i: number = 0;
-    ns.cloud.getServerNames().forEach(n => {
+    ns.cloud.getServerNames().forEach((n) => {
         for (; i < 100; i++) {
             if (ns.cloud.renameServer(n, `${baseName}-${i}`)) {
                 break;
@@ -24,9 +23,9 @@ export function renameAll(ns: NS, baseName: string) {
 }
 
 export function calcOptions(ns: NS): CloudUpgradeOption[] {
-    const ownedServers = ns.cloud.getServerNames().map(name => ns.getServer(name));
+    const ownedServers = ns.cloud.getServerNames().map((name) => ns.getServer(name));
 
-    const options: CloudUpgradeOption[] = ownedServers.map(server => {
+    const options: CloudUpgradeOption[] = ownedServers.map((server) => {
         const newRam = server.maxRam * 2;
         const ramGain = newRam - server.maxRam;
         const cost = ns.cloud.getServerUpgradeCost(server.hostname, newRam);
@@ -50,7 +49,7 @@ export function calcOptions(ns: NS): CloudUpgradeOption[] {
             ramGain: ram,
             value: ram / cost,
             purchase: () => !!ns.cloud.purchaseServer(DEFAULT_CLOUD_SERVER_NAME, ram),
-            type: "purchase"
+            type: "purchase",
         });
     }
 
@@ -58,14 +57,16 @@ export function calcOptions(ns: NS): CloudUpgradeOption[] {
 }
 
 // Upgrades available sorted by best value, then highest cost. Purchasing options win over upgrade options.
-export function sortedUpgradeOptions(arr: CloudUpgradeOption[], budget: number = -1): CloudUpgradeOption[] {
+export function sortedUpgradeOptions(
+    arr: CloudUpgradeOption[],
+    budget: number = -1,
+): CloudUpgradeOption[] {
     const options = arr
-        .filter(o => budget < 0 || o.cost <= budget)
+        .filter((o) => budget < 0 || o.cost <= budget)
         .sort((a, b) => {
-            if (b.value !== a.value) return b.value - a.value;      // 1) best value
-            if (b.cost !== a.cost) return b.cost - a.cost;          // 2) highest cost
-            return (a.type === "purchase" ? 0 : 1)
-                - (b.type === "purchase" ? 0 : 1);                  // 3) purchase > upgrade
+            if (b.value !== a.value) return b.value - a.value; // 1) best value
+            if (b.cost !== a.cost) return b.cost - a.cost; // 2) highest cost
+            return (a.type === "purchase" ? 0 : 1) - (b.type === "purchase" ? 0 : 1); // 3) purchase > upgrade
         });
 
     return options;
@@ -75,7 +76,10 @@ function getBestValue(ns: NS, budget: number): CloudUpgradeOption | undefined {
     return sortedUpgradeOptions(calcOptions(ns), budget)[0];
 }
 
-export function estimatePurchase(ns: NS, budgetFraction: number) {
+export function estimatePurchase(
+    ns: NS,
+    budgetFraction: number,
+): { cost: number; gain: number } | undefined {
     if (budgetFraction > 1 || budgetFraction <= 0) {
         throw RangeError("Fraction should be between 0.0 and 1.0");
     }
@@ -84,14 +88,13 @@ export function estimatePurchase(ns: NS, budgetFraction: number) {
 
     const example = getBestValue(ns, spendingBudgetFlat);
     if (!example) {
-        ns.tprint("No upgrades fit the budget.");
-        return;
+        return undefined;
     }
     const Q_UNIT = 2; // Quantized to convenient RAM
     const ramPerMoney = example.ramGain / example.cost;
-    const ramEstimate = Math.floor(ramPerMoney * spendingBudgetFlat / Q_UNIT) * Q_UNIT;
+    const ramEstimate = Math.floor((ramPerMoney * spendingBudgetFlat) / Q_UNIT) * Q_UNIT;
     const costEstimate = Math.ceil(ramEstimate / ramPerMoney);
-    ns.tprint(`INFO [Dry Run] Estimate: +${ns.format.ram(ramEstimate)} for ${ns.format.money(costEstimate)}.`);
+    return { cost: costEstimate, gain: ramEstimate };
 }
 
 export function autoPurchase(ns: NS, budgetFraction: number) {
@@ -118,7 +121,7 @@ export function autoPurchase(ns: NS, budgetFraction: number) {
         if (!success) {
             ns.tprint(
                 `ERROR Purchase failed for [${offer.type}] ` +
-                `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)}). Stopping.`
+                    `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)}). Stopping.`,
             );
             return;
         }
@@ -127,7 +130,7 @@ export function autoPurchase(ns: NS, budgetFraction: number) {
         totalRam += offer.ramGain;
         ns.tprint(
             `INFO Purchased: [${offer.type}] for ` +
-            `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)})`
+                `${ns.format.money(offer.cost)} (+${ns.format.ram(offer.ramGain)})`,
         );
 
         if (!offer.cost || offer.cost < 1000) {
@@ -143,6 +146,6 @@ export function autoPurchase(ns: NS, budgetFraction: number) {
 
     ns.tprint(
         `SUCCESS Done. Spent ${ns.format.money(totalCost)} across ${round} round(s), ` +
-        `gained +${ns.format.ram(totalRam)} RAM. Remaining budget: ${ns.format.money(remainingBudget)}.`
+            `gained +${ns.format.ram(totalRam)} RAM. Remaining budget: ${ns.format.money(remainingBudget)}.`,
     );
 }

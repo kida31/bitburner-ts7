@@ -1,4 +1,4 @@
-import { NS, AutocompleteData } from "@ns";
+import { NS, AutocompleteData, ScriptArg } from "@ns";
 
 const REFRESH_RATE = 1;
 
@@ -92,14 +92,13 @@ type Command = {
 
     run?: (
         ns: NS,
-        args: string[],
+        args: ScriptArg[],
         flags: Flags
     ) => void | Promise<void>;
 };
 
-type CLIConfig = {
+type CLIConfig = Command & {
     name: string;
-    description?: string;
     commands: Record<string, Command>;
 };
 
@@ -125,125 +124,112 @@ type CLIConfig = {
  * });
  */
 export function createCLI(config: CLIConfig) {
-    const { name, description, commands } = config;
+    const { name, commands } = config;
+
+    function printOptions(ns: NS, options?: FlagOption[]) {
+        if (!options?.length) {
+            return;
+        }
+
+        ns.tprint("\nOptions:");
+
+        for (const option of options) {
+            const [key, value] = option;
+            ns.tprint(`  --${key} (default: ${value})`);
+        }
+    }
 
     function help(
         ns: NS,
-        commands: Record<string, Command>,
+        cmd: Command,
         name: string,
-        command?: string
+        detailed = false
     ) {
-        if (command) {
-            const cmd = commands[command];
-
-            ns.tprint(`${name} ${command}`);
+        if (detailed) {
+            ns.tprint(name);
             ns.tprint(cmd.description ?? "");
-            ns.tprint(`Usage: ${name} ${command} ${cmd.usage ?? ""}`);
-
-            if (cmd.options?.length) {
-                ns.tprint("\nOptions:");
-
-                for (const option of cmd.options) {
-                    const [key, value] = option;
-                    ns.tprint(`  --${key} (default: ${value})`);
-                }
-            }
-
-            return;
+            ns.tprint(`Usage: ${name} ${cmd.usage ?? ""}`);
+        } else {
+            const usage = cmd.usage ?? (
+                cmd.commands
+                    ? (cmd.run ? "[options] [command]" : "<command> [options]")
+                    : "[options]"
+            );
+            ns.tprint(`${name} - ${cmd.description ?? ""}`);
+            ns.tprint(`Usage: ${name} ${usage}`);
         }
 
-        ns.tprint(`${name} - ${description ?? ""}`);
-        ns.tprint(`Usage: ${name} <command> [options]`);
-        ns.tprint("\nCommands:");
+        printOptions(ns, cmd.options);
 
-        for (const [key, cmd] of Object.entries(commands)) {
-            ns.tprint(`  ${key.padEnd(12)} ${cmd.description ?? ""}`);
+        if (cmd.commands) {
+            ns.tprint("\nCommands:");
+
+            for (const [key, child] of Object.entries(cmd.commands)) {
+                ns.tprint(`  ${key.padEnd(12)} ${child.description ?? ""}`);
+            }
         }
     }
 
-    async function execute_naive(
+    async function runCommand(
         ns: NS,
-        commands: Record<string, Command>,
+        cmd: Command,
         args: string[],
         name: string
     ): Promise<void> {
-        const [command, ...remaining] = args;
-
-        if (!command || command === "--help" || command === "help") {
-            help(ns, commands, name);
-            return;
-        }
-
-        const cmd = commands[command];
-
-        if (!cmd) {
-            ns.tprint(`Unknown command: ${command}`);
-            help(ns, commands, name);
-            return;
-        }
-
-        if (cmd.commands) {
-            await execute(ns, cmd.commands, remaining, `${name} ${command}`);
-            return;
-        }
-
-        // Parse only this command's arguments.
         const flags = ns.flags([
             ["help", false],
             ...(cmd.options ?? []),
         ]);
 
         if (flags.help) {
-            help(ns, commands, name, command);
+            help(ns, cmd, name, true);
             return;
         }
 
-        if (!cmd.run) {
-            ns.tprint(`Command "${command}" has no implementation.`);
-            return;
-        }
-
-        await cmd.run(ns, flags._.slice(1).map(String), flags);
+        await cmd.run?.(ns, args, flags);
     }
+
     async function execute(
         ns: NS,
-        commands: Record<string, Command>,
+        cmd: Command,
         args: string[],
         name: string
     ): Promise<void> {
+        if (!cmd.commands) {
+            await runCommand(ns, cmd, args, name);
+            return;
+        }
+
         const [command, ...remaining] = args;
 
-        if (!command || command === "--help" || command === "help") {
-            help(ns, commands, name);
+        if (!command) {
+            if (cmd.run) {
+                await runCommand(ns, cmd, args, name);
+            } else {
+                help(ns, cmd, name);
+            }
             return;
         }
 
-        const cmd = commands[command];
-
-        if (!cmd) {
-            ns.tprint(`Unknown command: ${command}`);
-            help(ns, commands, name);
+        if (command === "help" || command === "--help") {
+            help(ns, cmd, name);
             return;
         }
 
-        if (cmd.commands) {
-            const newNs = { ...ns, args: ns.args.splice(1) };
-            await execute(newNs, cmd.commands, remaining, `${name} ${command}`);
+        const child = cmd.commands[command];
+
+        if (child) {
+            await execute(ns, child, remaining, `${name} ${command}`);
             return;
         }
 
-        // Use remaining arguments instead of ns.args.
-        const flags = ns.flags([
-            ["help", false],
-            ...(cmd.options ?? []),
-        ]);
-
-        if (flags.help) {
-            help(ns, commands, name, command);
+        if (cmd.run && command.startsWith("-")) {
+            await runCommand(ns, cmd, args, name);
             return;
         }
 
-        await cmd.run?.(ns, remaining, flags);
+        ns.tprint(`Unknown command: ${command}`);
+        help(ns, cmd, name);
     }
 
     function autocomplete(
@@ -274,7 +260,7 @@ export function createCLI(config: CLIConfig) {
 
     return {
         async run(ns: NS) {
-            await execute(ns, commands, ns.args.map(String), name);
+            await execute(ns, config, ns.args.map(String), name);
         },
 
         autocomplete(data: AutocompleteData, args: string[]) {
