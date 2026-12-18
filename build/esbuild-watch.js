@@ -27,6 +27,19 @@ async function build() {
                 react: path.resolve(__dirname, "../build/react-shim.cjs"),
             },
             define: { "process.env.NODE_ENV": '"production"' },
+            // Bitburner charges 25 GB for each window/document identifier, including in bundled libraries.
+            plugins: [{
+                name: "dom-ram",
+                setup(build) {
+                    build.onLoad({ filter: /@tanstack.*table-core.*index\.(mjs|js)$/ }, async (args) => {
+                        const contents = (await fs.promises.readFile(args.path, "utf8"))
+                            .replaceAll("typeof document !== 'undefined' ? document : null", 'globalThis["document"]')
+                            .replaceAll("window.addEventListener", "globalThis.addEventListener")
+                            .replaceAll("window.removeEventListener", "globalThis.removeEventListener");
+                        return { contents, loader: "js" };
+                    });
+                },
+            }],
         });
     } catch {
         // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.

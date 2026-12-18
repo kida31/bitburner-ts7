@@ -8,12 +8,13 @@ export type ProcessInfoExtended = ReturnType<typeof hydratePs>;
 export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force", { ignoreArgs: true });
     const updateIntervalMs = (ns.args[0] as number) ?? 100;
-    const pid = ns.args[0] as string;
+    const pid = ns.args[1] as string;
     if (pid) {
         ns.atExit(() => {
             // TODO REMOVE
             ns.tprint("INFO Kill pid=", pid);
             ns.kill(pid);
+            ns.tprint("(currently not disabled)");
         });
         ns.print("INFO Linked with process pid=", pid);
     }
@@ -29,7 +30,7 @@ function hydratePs(ns: NS, pi: ProcessInfoPlus) {
     return {
         ...pi,
         income: ns.getScriptIncome(pi.filename, pi.hostname, ...pi.args),
-        ram: ns.getScriptRam(pi.filename, pi.hostname),
+        ram: ns.getScriptRam(pi.filename, pi.hostname) * pi.threads,
         expGain: ns.getScriptExpGain(pi.filename, pi.hostname, ...pi.args),
     };
 }

@@ -2,16 +2,25 @@ import React from "@react";
 import {
     flexRender,
     getCoreRowModel,
+    getExpandedRowModel,
+    getFilteredRowModel,
+    getGroupedRowModel,
     getPaginationRowModel,
     getSortedRowModel,
     useReactTable,
     type ColumnDef,
+    type ExpandedState,
+    type FilterFn,
+    type OnChangeFn,
     type PaginationState,
     type SortingState,
+    type Table,
+    type VisibilityState,
 } from "@tanstack/react-table";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 type ColumnAlign = "left" | "right" | "center";
+export type ColumnAggregate = "sum" | "avg" | "min" | "max" | "count";
 
 export type ColumnDefinition<T> =
     | keyof T
@@ -21,12 +30,23 @@ export type ColumnDefinition<T> =
               label?: string;
               align?: ColumnAlign;
               formatter?: (col: K, value: T[K]) => string;
+              aggregate?: ColumnAggregate;
           };
       }[keyof T];
 
 export type TSTableProps<T> = {
     data: T[];
     columns?: ColumnDefinition<T>[];
+    groupBy?: keyof T;
+    enableFiltering?: boolean;
+    filter?: string;
+    onFilterChange?: (value: string) => void;
+    columnVisibility?: VisibilityState;
+    onColumnVisibilityChange?: OnChangeFn<VisibilityState>;
+    pageSize?: number;
+    defaultExpanded?: boolean;
+    paginateExpandedRows?: boolean;
+    rowActions?: (row: T) => ReactNode;
 };
 
 type ResolvedColumn<T> = {
@@ -34,7 +54,23 @@ type ResolvedColumn<T> = {
     label: string;
     align: ColumnAlign;
     formatter?: (col: keyof T, value: unknown) => string;
+    aggregate?: ColumnAggregate;
 };
+
+type ColumnMeta = {
+    align?: ColumnAlign;
+    label?: string;
+};
+
+const AGGREGATE_FNS: Record<ColumnAggregate, "sum" | "mean" | "min" | "max" | "count"> = {
+    sum: "sum",
+    avg: "mean",
+    min: "min",
+    max: "max",
+    count: "count",
+};
+
+const ACTIONS_COLUMN_ID = "__actions";
 
 export function resolveColumns<T>(
     data: T[],
@@ -55,6 +91,7 @@ export function resolveColumns<T>(
                       formatter: col.formatter as
                           | ((col: keyof T, value: unknown) => string)
                           | undefined,
+                      aggregate: col.aggregate,
                   }
                 : { key, label: String(key), align: "left" },
         );
@@ -72,6 +109,18 @@ export function resolveColumns<T>(
     return resolved;
 }
 
+export function matchesFilter(text: string, filter: string): boolean {
+    return text.toLowerCase().includes(filter.toLowerCase());
+}
+
+export function filterText(value: unknown): string {
+    return value === null || value === undefined ? "" : String(value);
+}
+
+function alignOf(column: { columnDef: { meta?: unknown } }): ColumnAlign | undefined {
+    return (column.columnDef.meta as ColumnMeta | undefined)?.align;
+}
+
 const PAGE_SIZE_STEPS = [20, 40, 60, 80, 100, 150, 200];
 const DEFAULT_PAGE_SIZE = 40;
 
@@ -80,110 +129,287 @@ export function pageSizesFor(rowCount: number): number[] {
     return PAGE_SIZE_STEPS.filter((size) => size <= max);
 }
 
-export function TSTable<T>({ data, columns }: TSTableProps<T>) {
-    const [sorting, setSorting] = React.useState<SortingState>([]);
-    const [pagination, setPagination] = React.useState<PaginationState>({
+export function useTSTable<T>({
+    data,
+    columns,
+    groupBy,
+    enableFiltering,
+    filter,
+    onFilterChange,
+    columnVisibility,
+    onColumnVisibilityChange,
+    pageSize,
+    defaultExpanded = false,
+    paginateExpandedRows = true,
+    rowActions,
+}: TSTableProps<T>): Table<T> {
+    const [sorting, setSorting] = useState<SortingState>([]);
+    const [internalFilter, setInternalFilter] = useState("");
+    const [expanded, setExpanded] = useState<ExpandedState>(defaultExpanded ? true : {});
+    const defaultPageSize = pageSize && pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE;
+    const [pagination, setPagination] = useState<PaginationState>({
         pageIndex: 0,
-        pageSize: DEFAULT_PAGE_SIZE,
+        pageSize: defaultPageSize,
     });
-    const pageSizes = pageSizesFor(Math.max(data.length, pagination.pageSize));
 
     useEffect(() => {
-        setPagination((p) => {
-            const pageCount = Math.max(1, Math.ceil(data.length / p.pageSize));
-            return p.pageIndex < pageCount ? p : { ...p, pageIndex: pageCount - 1 };
-        });
-    }, [data.length]);
-    const { tableColumns, alignById } = React.useMemo(() => {
-        const resolved = resolveColumns(data, columns);
+        const nextSize = pageSize && pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE;
+        setPagination((p) => (p.pageSize === nextSize ? p : { pageIndex: 0, pageSize: nextSize }));
+    }, [pageSize]);
+
+    const explicitResolved = useMemo(
+        () => (columns !== undefined ? resolveColumns([], columns) : []),
+        [columns],
+    );
+    const autoResolved = useMemo(
+        () => (columns === undefined ? resolveColumns(data, undefined) : []),
+        [data, columns],
+    );
+    const resolved = columns === undefined ? autoResolved : explicitResolved;
+
+    const { tableColumns, grouping } = useMemo(() => {
         const defs: ColumnDef<T>[] = resolved.map((col) => ({
             id: String(col.key),
             accessorFn: (row) => row[col.key],
             header: col.label,
+            meta: { align: col.align, label: col.label } satisfies ColumnMeta,
+            ...(col.aggregate ? { aggregationFn: AGGREGATE_FNS[col.aggregate] } : {}),
             cell: (info) => {
+                if (info.cell.getIsPlaceholder()) return null;
+                if (info.cell.getIsAggregated() && !col.aggregate) return null;
                 const value = info.getValue();
                 return col.formatter ? col.formatter(col.key, value) : String(value);
             },
         }));
-        const aligns = new Map(resolved.map((col) => [String(col.key), col.align]));
-        return { tableColumns: defs, alignById: aligns };
-    }, [data, columns]);
+        if (rowActions) {
+            defs.push({
+                id: ACTIONS_COLUMN_ID,
+                header: "",
+                meta: { align: "left" } satisfies ColumnMeta,
+                cell: (info) => (info.row.getIsGrouped() ? null : rowActions(info.row.original)),
+                enableSorting: false,
+                enableGrouping: false,
+                enableGlobalFilter: false,
+            });
+        }
+        const groupingIds =
+            groupBy !== undefined && resolved.some((col) => String(col.key) === String(groupBy))
+                ? [String(groupBy)]
+                : [];
+        return { tableColumns: defs, grouping: groupingIds };
+    }, [resolved, groupBy, rowActions]);
+
+    const groupingEnabled = grouping.length > 0;
+    const groupingKey = grouping.join(",");
+    const filteringEnabled = enableFiltering === true || filter !== undefined;
+    const globalFilter = filter !== undefined ? filter : internalFilter;
+
+    useEffect(() => {
+        setExpanded(defaultExpanded ? true : {});
+    }, [groupingKey, defaultExpanded]);
+
+    const setGlobalFilter: OnChangeFn<string> = (updater) => {
+        const next =
+            typeof updater === "function"
+                ? (updater as (old: string) => string)(globalFilter)
+                : updater;
+        if (filter !== undefined) {
+            onFilterChange?.(next);
+        } else {
+            setInternalFilter(next);
+        }
+        setPagination((p) => (p.pageIndex === 0 ? p : { ...p, pageIndex: 0 }));
+    };
+
+    const globalFilterFn: FilterFn<T> = (row, columnId, filterValue) => {
+        return matchesFilter(filterText(row.getValue(columnId)), String(filterValue));
+    };
 
     const table = useReactTable({
         data,
         columns: tableColumns,
-        state: { sorting, pagination },
+        state: {
+            sorting,
+            pagination,
+            ...(groupingEnabled ? { grouping, expanded } : {}),
+            ...(filteringEnabled ? { globalFilter } : {}),
+            ...(columnVisibility !== undefined ? { columnVisibility } : {}),
+        },
         onSortingChange: setSorting,
         onPaginationChange: setPagination,
+        ...(groupingEnabled ? { onExpandedChange: setExpanded } : {}),
+        ...(filteringEnabled
+            ? {
+                  onGlobalFilterChange: setGlobalFilter,
+                  globalFilterFn,
+                  getFilteredRowModel: getFilteredRowModel(),
+                  getColumnCanGlobalFilter: () => true,
+              }
+            : {}),
+        ...(columnVisibility !== undefined ? { onColumnVisibilityChange } : {}),
+        ...(groupingEnabled
+            ? {
+                  getGroupedRowModel: getGroupedRowModel(),
+                  getExpandedRowModel: getExpandedRowModel(),
+              }
+            : {}),
         autoResetPageIndex: false,
+        autoResetExpanded: false,
+        paginateExpandedRows,
         getCoreRowModel: getCoreRowModel(),
         getSortedRowModel: getSortedRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
     });
 
+    const pageCount = table.getPageCount();
+    useEffect(() => {
+        if (pageCount > 0 && pagination.pageIndex >= pageCount) {
+            setPagination((p) => ({ ...p, pageIndex: Math.max(0, pageCount - 1) }));
+        }
+    }, [pageCount, pagination.pageIndex]);
+
+    return table;
+}
+
+export function TSTable<T>(props: TSTableProps<T>) {
+    const { data, enableFiltering, filter, onFilterChange } = props;
+    const table = useTSTable(props);
+    const pagination = table.getState().pagination;
+    const pageSizes = pageSizesFor(Math.max(data.length, pagination.pageSize));
+    const pageSizeOptions = pageSizes.includes(pagination.pageSize)
+        ? pageSizes
+        : [...pageSizes, pagination.pageSize].sort((a, b) => a - b);
+
     return (
         <>
+            {enableFiltering && (
+                <div style={{ marginBottom: "0.25em" }}>
+                    <input
+                        value={String(table.getState().globalFilter ?? "")}
+                        onChange={(e) => table.setGlobalFilter(e.target.value)}
+                        readOnly={filter !== undefined && !onFilterChange}
+                        placeholder="Filter"
+                        style={{ width: "100%" }}
+                    />
+                </div>
+            )}
             <table>
                 <thead>
                     {table.getHeaderGroups().map((group) => (
                         <tr key={group.id}>
-                            {group.headers.map((header) => (
-                                <th
-                                    key={header.id}
-                                    onClick={header.column.getToggleSortingHandler()}
-                                    style={{
-                                        cursor: "pointer",
-                                        textAlign: alignById.get(header.column.id),
-                                    }}
-                                >
-                                    {flexRender(
-                                        header.column.columnDef.header,
-                                        header.getContext(),
-                                    )}
-                                    {header.column.getIsSorted() === "asc"
-                                        ? " ▲"
-                                        : header.column.getIsSorted() === "desc"
-                                          ? " ▼"
-                                          : ""}
-                                </th>
-                            ))}
+                            {group.headers.map((header) => {
+                                const canSort = header.column.getCanSort();
+                                return (
+                                    <th
+                                        key={header.id}
+                                        onClick={
+                                            canSort
+                                                ? header.column.getToggleSortingHandler()
+                                                : undefined
+                                        }
+                                        style={{
+                                            cursor: canSort ? "pointer" : undefined,
+                                            textAlign: alignOf(header.column),
+                                        }}
+                                    >
+                                        {flexRender(
+                                            header.column.columnDef.header,
+                                            header.getContext(),
+                                        )}
+                                        {header.column.getIsSorted() === "asc"
+                                            ? " ▲"
+                                            : header.column.getIsSorted() === "desc"
+                                              ? " ▼"
+                                              : ""}
+                                    </th>
+                                );
+                            })}
                         </tr>
                     ))}
                 </thead>
                 <tbody>
                     {table.getRowModel().rows.map((row) => (
-                        <tr key={row.id}>
-                            {row.getVisibleCells().map((cell) => (
-                                <td
-                                    key={cell.id}
-                                    style={{ textAlign: alignById.get(cell.column.id) }}
-                                >
-                                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                                </td>
-                            ))}
+                        <tr
+                            key={row.id}
+                            style={row.getIsGrouped() ? { fontWeight: "bold" } : undefined}
+                        >
+                            {row.getVisibleCells().map((cell) => {
+                                if (cell.getIsGrouped()) {
+                                    const label =
+                                        (cell.column.columnDef.meta as ColumnMeta | undefined)
+                                            ?.label ?? "";
+                                    return (
+                                        <td
+                                            key={cell.id}
+                                            style={{ textAlign: alignOf(cell.column) }}
+                                        >
+                                            <span
+                                                onClick={row.getToggleExpandedHandler()}
+                                                style={{
+                                                    cursor: "pointer",
+                                                    userSelect: "none",
+                                                }}
+                                            >
+                                                {row.getIsExpanded() ? "▾" : "▸"} {label}:{" "}
+                                                {flexRender(
+                                                    cell.column.columnDef.cell,
+                                                    cell.getContext(),
+                                                )}{" "}
+                                                ({row.subRows.length})
+                                            </span>
+                                        </td>
+                                    );
+                                }
+                                return (
+                                    <td
+                                        key={cell.id}
+                                        style={{ textAlign: alignOf(cell.column) }}
+                                    >
+                                        {cell.getIsPlaceholder()
+                                            ? null
+                                            : flexRender(
+                                                  cell.column.columnDef.cell,
+                                                  cell.getContext(),
+                                              )}
+                                    </td>
+                                );
+                            })}
                         </tr>
                     ))}
                 </tbody>
             </table>
             <div
-                style={{ display: "flex", gap: "0.5em", alignItems: "center", marginTop: "0.25em" }}
+                style={{
+                    display: "flex",
+                    gap: "0.5em",
+                    alignItems: "center",
+                    marginTop: "0.25em",
+                }}
             >
                 <label>
-                    Rows:{" "}
+                    {props.paginateExpandedRows === false && table.getState().grouping.length > 0
+                        ? "Groups:"
+                        : "Rows:"}{" "}
                     <select
                         value={pagination.pageSize}
                         onChange={(e) =>
-                            setPagination({ pageIndex: 0, pageSize: Number(e.target.value) })
+                            table.setPagination({
+                                pageIndex: 0,
+                                pageSize: Number(e.target.value),
+                            })
                         }
                     >
-                        {pageSizes.map((size) => (
+                        {pageSizeOptions.map((size) => (
                             <option key={size} value={size}>
                                 {size}
                             </option>
                         ))}
                     </select>
                 </label>
-                <button onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
+                <button
+                    onClick={() => table.previousPage()}
+                    disabled={!table.getCanPreviousPage()}
+                >
                     Prev
                 </button>
                 <span>
