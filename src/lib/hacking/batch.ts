@@ -11,16 +11,16 @@ export const DSEC_WEAKEN = 0.05
 export const DSEC_GROW = 0.004;
 export const DSEC_HACK = 0.002;
 
-const HACK_TARGET_FRACTION = 0.10;
+const DEFAULT_HACK_FRACTION = 0.05;
 const MAX_THREADS_HACK = 10_000;
 
-export function planBatch(ns: NS, target: string): RunInfo[] {
+export function planBatch(ns: NS, target: string, hackFraction: number = DEFAULT_HACK_FRACTION): RunInfo[] {
     const minDelayMs = 200;
 
     // How many hacking threads, assume single security fix
-    const flatHackAmount = HACK_TARGET_FRACTION * ns.getServerMaxMoney(target);
-    const tHack = Math.floor(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
-    if (tHack <= 1) {
+    const flatHackAmount = hackFraction * ns.getServerMaxMoney(target);
+    const tHack = Math.ceil(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
+    if (tHack < 1) {
         throw Error("Unexpected. Less than or equal 1 hack thread planned. " + target);
     }
     if (tHack > MAX_THREADS_HACK) {
@@ -62,7 +62,7 @@ export function planBatch(ns: NS, target: string): RunInfo[] {
     assertPositiveNotZero(tGrow, "grow");
     assertPositiveNotZero(tWeaken1, "weaken1");
     assertPositiveNotZero(tWeaken2, "weaken2");
-    assertPositiveNotZero(tHack), "hack";
+    assertPositiveNotZero(tHack, "hack");
 
     // Order should not matter with delays. Ordered manual delay start should sort themselves
     return [

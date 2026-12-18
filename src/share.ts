@@ -1,7 +1,7 @@
 import { NS } from "@ns";
-import { getValue } from "./lib/communication/ports";
 import { execOnCluster, getCluster } from "./lib/cluster";
 import { SHARE_SCRIPT } from "./lib/script-paths";
+import { getValue } from "./lib/storage";
 
 const GB_RESERVED = 1024 / 2;
 const GB_RESERVED_F = 0.1;
@@ -11,7 +11,7 @@ const DB_KEY = "share.js"
 export async function main(ns: NS): Promise<void> {
   ns.disableLog("ALL");
 
-  const tracked: { threads: number, ttl: number }[] = getValue(ns, DB_KEY) ?? [];
+  const tracked: { threads: number, ttl: number }[] = await getValue(ns, DB_KEY) ?? [];
 
   const baseCost = ns.getScriptRam(SHARE_SCRIPT)
   if (baseCost < 1) {

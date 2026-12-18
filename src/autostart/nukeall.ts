@@ -11,10 +11,11 @@ export async function main(ns: NS): Promise<void> {
         const results = nukeAll(ns);
         if (results.nuke > 0) {
             ns.tprint("INFO new targets rooted:\n", results)
+            await ns.sleep(1 * 10 * 1000);
         } else {
             ns.print("INFO ", results)
+            await ns.sleep(1 * 30 * 1000);
         }
-        await ns.sleep(1 * 60 * 1000);
     }
 }
 

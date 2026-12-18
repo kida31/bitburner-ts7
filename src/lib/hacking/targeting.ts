@@ -1,5 +1,6 @@
 import { NS, Player, Server } from "@ns";
 
+// Money per security * time
 export function calcSimpleScore(ns: NS, hostname: string): number {
     const server = ns.getServer(hostname);
     const player = ns.getPlayer();
@@ -52,17 +53,15 @@ export function calcScoreWIP(ns: NS, s: number, hostname: string, cores: number 
 
     const H = Math.round(s / p);
     const G = Math.ceil(1.01 * growThreads(ns, server, player, maxMoney));
-    const W1 = Math.ceil(1.02 * 0.002 * H / weakenEffect(ns, 1, cores));
-    const W2 = Math.ceil(1.02 * 0.004 * G / weakenEffect(ns, 1, cores));
+    const W1 = Math.ceil((1.02 * 0.002 * H) / weakenEffect(ns, 1, cores));
+    const W2 = Math.ceil((1.02 * 0.004 * G) / weakenEffect(ns, 1, cores));
     const E = c * s * maxMoney;
     const R = t_h * 1.75 * (H + 3.2 * G + 4 * (W1 + W2));
     return E / R;
 }
 
 export function remap(value: number, inMin: number, inMax: number, outMin: number, outMax: number) {
-    return outMin +
-        (value - inMin) * (outMax - outMin) /
-        (inMax - inMin);
+    return outMin + ((value - inMin) * (outMax - outMin)) / (inMax - inMin);
 }
 
 export function clamp(value: number, lower: number, upper: number): number {
@@ -103,4 +102,22 @@ function hackTime(ns: NS, server: Server, player: Player) {
         return ns.getHackTime(server.hostname);
     }
 }
+const weakenTime = (ns: NS, server: Server, player: Player) => 4 * hackTime(ns, server, player);
+const growTime = (ns: NS, server: Server, player: Player) => 3.2 * hackTime(ns, server, player);
 
+export const SCORE_1_LABEL = "score_m/st" as const;
+export const SCORE_2_LABEL = "score_wm/st" as const;
+
+export function additionalTargetData(ns: NS, hostname: string) {
+    const server = ns.getServer(hostname);
+    const player = ns.getPlayer();
+    return {
+        requiredHackLevel: server.requiredHackingSkill,
+        hackChance: hackChance(ns, server, player),
+        hackTime: hackTime(ns, server, player),
+        weakenTime: weakenTime(ns, server, player),
+        "money%": (server.moneyAvailable ?? 0) / (server.moneyMax ?? 1),
+        [SCORE_1_LABEL]: calcSimpleScore(ns, hostname),
+        [SCORE_2_LABEL]: calcScoreLevelWeighted(ns, hostname),
+    };
+}

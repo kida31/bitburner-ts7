@@ -4,8 +4,10 @@ import { HOME_WRITE_SCRIPT } from "../script-paths";
 import { getPortNext } from "../communication/ports";
 import { type homeWrite } from "../../scripts/localwrite";
 
-export type DBContent = Record<string, unknown>;
+export type StorageObject = Record<string, unknown>;
 type HomeWriteReturnType = ReturnType<typeof homeWrite>;
+
+export const DB_SOURCE_FILE = ".storage.json";
 
 export function initStorage(ns: NS): boolean {
     if (ns.getHostname() !== "home") {
@@ -16,12 +18,12 @@ export function initStorage(ns: NS): boolean {
         return false;
     }
 
-    const blank: DBContent = {};
+    const blank: StorageObject = {};
     ns.write(DB_SOURCE_FILE, JSON.stringify(blank));
     return true;
 }
 
-export function getStorageLocal(ns: NS): DBContent {
+export function getStorageLocal(ns: NS): StorageObject {
     if (ns.getHostname() !== "home") {
         throw Error("Must not execute this outside of home.");
     }
@@ -36,7 +38,7 @@ export function getStorageLocal(ns: NS): DBContent {
     return JSON.parse(content);
 }
 
-export function setStorageLocal(ns: NS, data: DBContent): void {
+export function setStorageLocal(ns: NS, data: StorageObject): void {
     if (ns.getHostname() !== "home") {
         throw Error("Must not execute this outside of home.");
     }
@@ -55,7 +57,7 @@ export function setValueLocal<T>(ns: NS, key: string, value: T): void {
     setStorageLocal(ns, db);
 }
 
-async function getStorageRemote(ns: NS): Promise<DBContent> {
+async function getStorageRemote(ns: NS): Promise<StorageObject> {
     if (!ns.fileExists(HOME_READ_SCRIPT, "home")) {
         throw Error("Script does not exist on home.");
     }
@@ -64,12 +66,12 @@ async function getStorageRemote(ns: NS): Promise<DBContent> {
     if (pid === 0) {
         throw Error("PID=0");
     }
-    const data = await getPortNext<DBContent>(ns, pid);
+    const data = await getPortNext<StorageObject>(ns, pid);
     // ns.tprint("INFO data on pid=", pid, "data=", data);
     return data;
 }
 
-async function setStorageRemote(ns: NS, db: DBContent): Promise<void> {
+async function setStorageRemote(ns: NS, db: StorageObject): Promise<void> {
     const pid = ns.exec(LOCAL_WRITE_FULL_SCRIPT, "home", 1, JSON.stringify(db));
     if (pid === 0) {
         throw Error("PID=0");
@@ -97,6 +99,14 @@ async function setValueRemote<T>(ns: NS, key: string, value: T): Promise<void> {
         return;
     } else {
         throw Error("Could not write key=value remotely.");
+    }
+}
+
+export async function getStorage(ns:NS): Promise<StorageObject> {
+       if (ns.getHostname() === "home") {
+        return getStorageLocal(ns);
+    } else {
+        return getStorageRemote(ns);
     }
 }
 
@@ -135,4 +145,4 @@ export async function removeValue<T>(ns: NS, key: string): Promise<T> {
         return value;
     }
 }
-export const DB_SOURCE_FILE = ".db.json";
+

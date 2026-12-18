@@ -32,10 +32,20 @@ async function build() {
         // Failed build leaves dist untouched: esbuild deletes outputs on error, which filesync would mirror as deletes in game.
         return;
     }
-
+    
+    const written = new Set();
     for (const file of result.outputFiles) {
         fs.mkdirSync(path.dirname(file.path), { recursive: true });
         fs.writeFileSync(file.path, file.contents);
+        written.add(path.resolve(file.path));
+    }
+
+    // Remove outputs of deleted sources; filesync mirrors the delete in-game.
+    for (const file of await fg("dist/**/*.{js,map}")) {
+        if (!written.has(path.resolve(file))) {
+            await fs.promises.unlink(file);
+            console.log(`${file.replace(/\\/g, "/")} deleted`);
+        }
     }
 }
 

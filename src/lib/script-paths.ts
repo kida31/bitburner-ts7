@@ -10,8 +10,5 @@ export const HOME_WRITE_SCRIPT = "scripts/localwrite.js";
 export const HOME_WRITEFULL_SCRIPT = "scripts/localwritefull.js";
 
 export const LOOPBATCH_SCRIPT = "loopbatch.js";
-export const AUTOSTART_SCRIPTS = [
-    "autostart/nukeall.js",
-] as const;
+export const AUTOSTART_SCRIPTS = ["autostart/nukeall.js", "autostart/portstorage.js"] as const;
 export const PREPARE_SCRIPT = "prepare.js";
-
