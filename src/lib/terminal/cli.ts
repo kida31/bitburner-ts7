@@ -99,7 +99,6 @@ type Command = {
 
 type CLIConfig = Command & {
     name: string;
-    commands: Record<string, Command>;
 };
 
 /**
@@ -124,7 +123,7 @@ type CLIConfig = Command & {
  * });
  */
 export function createCLI(config: CLIConfig) {
-    const { name, commands } = config;
+    const { name } = config;
 
     function printOptions(ns: NS, options?: FlagOption[]) {
         if (!options?.length) {
@@ -234,28 +233,26 @@ export function createCLI(config: CLIConfig) {
 
     function autocomplete(
         data: AutocompleteData,
-        commands: Record<string, Command>,
+        cmd: Command,
         args: string[]
     ): string[] {
+        // Manual autocomplete wins over automatic command names.
+        const manual = cmd.autocomplete?.(data, args);
+        if (manual?.length) return manual;
+
+        if (!cmd.commands) return [];
+
         const [command, ...remaining] = args;
 
         // Complete command names.
         if (!command || args.length === 1) {
-            return Object.keys(commands).filter(
+            return Object.keys(cmd.commands).filter(
                 key => key.startsWith(command ?? "")
             );
         }
 
-        const cmd = commands[command];
-
-        if (!cmd) return [];
-
-        // Recurse into nested command groups.
-        if (cmd.commands) {
-            return autocomplete(data, cmd.commands, remaining);
-        }
-
-        return cmd.autocomplete?.(data, remaining) ?? [];
+        const child = cmd.commands[command];
+        return child ? autocomplete(data, child, remaining) : [];
     }
 
     return {
@@ -264,7 +261,7 @@ export function createCLI(config: CLIConfig) {
         },
 
         autocomplete(data: AutocompleteData, args: string[]) {
-            return autocomplete(data, commands, args);
+            return autocomplete(data, config, args);
         },
     };
 }

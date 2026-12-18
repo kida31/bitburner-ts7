@@ -1,8 +1,9 @@
 import { AutocompleteData, NS } from "@ns";
 import { createCLI } from "./lib/terminal/cli";
-import { DB_SOURCE_FILE, getStorage, getStorageLocal, getValue, setValue } from "./lib/storage";
+import { getStorage, getValue, setValue } from "./lib/storage";
 
-const a: number = 123;
+const SILLY_SHENANIGAN_KEY =
+    "config.js_autocomplete_shenanigans" as const as keyof typeof globalThis;
 
 const cli = createCLI({
     name: "Config",
@@ -10,7 +11,6 @@ const cli = createCLI({
         get: {
             run: async (ns, args) => {
                 const [key, ..._] = args;
-
                 if (key !== undefined) {
                     const value = await getValue(ns, key as string);
                     ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
@@ -29,15 +29,19 @@ const cli = createCLI({
         },
     },
     autocomplete(data, args) {
-        if (args.length === 0) {
-            return ["get", "set"];
-        }
-
-        return [];
+        const keyList: string[] = globalThis[SILLY_SHENANIGAN_KEY] ?? [];
+        const options = [["get", "set"], keyList];
+        const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
+        return options[argIndex] ?? [];
     },
 });
 
 export async function main(ns: NS) {
+    {
+        const st = await getStorage(ns);
+        // @ts-expect-error
+        globalThis[SILLY_SHENANIGAN_KEY] = Object.keys(st);
+    }
     await cli.run(ns);
 }
 
