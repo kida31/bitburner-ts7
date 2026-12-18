@@ -1,9 +1,8 @@
 import { AutocompleteData, NS } from "@ns";
 import { createCLI } from "./lib/terminal/cli";
-import { getStorage, getValue, setValue } from "./lib/storage";
+import { getStorageLocal, getValueLocal, setValueLocal } from "./lib/storage";
 
-const SILLY_SHENANIGAN_KEY =
-    "config.js_autocomplete_shenanigans" as const as keyof typeof globalThis;
+const GLOBAL_CONFIG_KEY = "config.js_keys" as const as keyof typeof globalThis;
 
 const cli = createCLI({
     name: "Config",
@@ -11,25 +10,25 @@ const cli = createCLI({
         get: {
             run: async (ns, args) => {
                 const [key, ..._] = args;
-                if (key !== undefined) {
-                    const value = await getValue(ns, key as string);
-                    ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
-                } else {
-                    const st = await getStorage(ns);
+                if (key === undefined) {
+                    const st = getStorageLocal(ns);
                     ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+                } else {
+                    const value = await getValueLocal(ns, key as string);
+                    ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
                 }
             },
         },
         set: {
             run: async (ns, args) => {
                 const [key, value, ..._] = args;
-                await setValue(ns, key as string, value);
+                setValueLocal(ns, key as string, value);
                 ns.tprint(`SUCCESS Set ${key}=${value}`);
             },
         },
     },
     autocomplete(data, args) {
-        const keyList: string[] = globalThis[SILLY_SHENANIGAN_KEY] ?? [];
+        const keyList: string[] = globalThis[GLOBAL_CONFIG_KEY] ?? [];
         const options = [["get", "set"], keyList];
         const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
         return options[argIndex] ?? [];
@@ -37,11 +36,15 @@ const cli = createCLI({
 });
 
 export async function main(ns: NS) {
-    {
-        const st = await getStorage(ns);
-        // @ts-expect-error
-        globalThis[SILLY_SHENANIGAN_KEY] = Object.keys(st);
+    ns.ramOverride(1.75); // cli.run causes +1GB mistakenly
+    if (ns.getHostname() !== "home") {
+        throw Error("Can only modify config from 'home'");
     }
+    
+    const st = getStorageLocal(ns);
+    // @ts-expect-error
+    globalThis[GLOBAL_CONFIG_KEY] = Object.keys(st);
+
     await cli.run(ns);
 }
 

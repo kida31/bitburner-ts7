@@ -1,9 +1,10 @@
 import { NS } from "@ns";
 import { ProcessInfoExtended } from "./scripts/bg.gps";
-import React, { useEffect, useState } from "react";
 import { BG_PS } from "./lib/script-paths";
 import { singleInstance } from "./lib/magic";
-import { TSTable, type ColumnDefinition } from "./lib/TSTable";
+import { type ColumnDefinition } from "./lib/TSTable";
+import { DynamicTSTable } from "./lib/DynamicTSTable";
+import React from "react";
 
 function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     return [
@@ -13,7 +14,6 @@ function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
             key: "pid",
             label: "PID",
             align: "right",
-            formatter: (_col, value) => ns.format.number(value, 0, undefined, true),
         },
         {
             key: "args",
@@ -56,52 +56,31 @@ export async function main(ns: NS): Promise<void> {
     ns.clearLog();
     ns.ui.openTail();
 
-    const pid = ns.run(BG_PS, 1, 0, ns.pid);
+    const pid = ns.run(BG_PS);
     ns.atExit(() => {
-        ns.ui.closeTail(ns.pid);
+        // Cleanup child and own window
         ns.kill(pid);
+        ns.ui.closeTail(ns.pid);
     });
 
     if (!pid) {
-        ns.tprint("ERROR oof");
+        ns.tprint("ERROR Could not start background script. Maybe check your RAM");
+        ns.exit();
     }
 
     const ph = ns.port.getHandle(pid);
     const fetch = async () => ph.peek() as ProcessInfoExtended[];
 
     ns.ui.setTailTitle("pid=" + ns.pid);
-    ns.printRaw(<DynamicTable ns={ns} refreshInterval={500} fetch={fetch} />);
+
+    ns.printRaw(
+        <DynamicTSTable
+            data={fetch}
+            columns={processColumns(ns)}
+            groupby={"hostname"}
+            refreshInterval={500}
+        />,
+    );
 
     await ns.asleep(1e10);
-}
-
-function DynamicTable({
-    ns,
-    fetch,
-    refreshInterval,
-    columns: initColumns = [],
-}: {
-    ns: NS;
-    fetch: () => Promise<ProcessInfoExtended[]>;
-    refreshInterval: number;
-    columns?: ColumnDefinition<ProcessInfoExtended>[];
-}) {
-    const [data, setData] = useState<ProcessInfoExtended[]>();
-    const [columns, setColumns] = useState<ColumnDefinition<ProcessInfoExtended>[]>(initColumns);
-
-    useEffect(() => {
-        async function foo() {
-            ns.print("INFO pid=" + ns.pid);
-            setColumns(processColumns(ns));
-        }
-        foo();
-
-        const iid = setInterval(async () => {
-            const val = await fetch();
-            setData(val);
-        }, refreshInterval);
-        return () => clearInterval(iid);
-    }, []);
-
-    return <TSTable data={data ?? []} columns={columns} groupBy="hostname" enableFiltering />;
 }

@@ -9,6 +9,6 @@ export async function main(ns: NS): Promise<void> {
  * @param {string[]} args - current arguments, not including "run script.js"
  * @returns {string[]} - the array of possible autocomplete options
  */
-export function autocomplete(data: AutocompleteData, args: []) {
-    return data.servers;
+export function autocomplete(data: AutocompleteData, args: ScriptArg[]) {
+    return [];
 }

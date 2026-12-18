@@ -1,3 +1,10 @@
+/**
+ * Provides read and write access to the persistent storage database (DB_SOURCE_FILE).
+ *
+ * When executed on home, operations access the database file directly.
+ * When executed on a remote server, operations are delegated to scripts running
+ * on home, with results communicated back through ports.
+ */
 import { NS } from "@ns";
 import { HOME_READ_SCRIPT, HOME_WRITEFULL_SCRIPT as LOCAL_WRITE_FULL_SCRIPT } from "../script-paths";
 import { HOME_WRITE_SCRIPT } from "../script-paths";

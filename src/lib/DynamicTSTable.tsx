@@ -1,0 +1,61 @@
+import { useState, useEffect } from "react";
+import { ColumnDefinition, TSTable } from "./TSTable";
+import React from "react";
+
+// Callers: keep `data` and `columns` identity stable (module const or memoized),
+// otherwise the effect refetches on every parent render.
+export function DynamicTSTable<T>({
+    data: fetchData,
+    refreshInterval,
+    columns: columnsOrFetch,
+    groupby,
+}: {
+    data: () => Promise<T[]>;
+    refreshInterval: number;
+    columns?: ColumnDefinition<T>[] | (() => Promise<ColumnDefinition<T>[]>);
+    groupby?: keyof T;
+}) {
+    const [data, setData] = useState<T[]>([]);
+    const [columns, setColumns] = useState<ColumnDefinition<T>[]>();
+
+    useEffect(() => {
+        let cancelled = false;
+        let fetching = false;
+
+        async function refresh() {
+            if (fetching || cancelled) return;
+            fetching = true;
+            try {
+                const result = await fetchData();
+                if (!cancelled) setData(result);
+            } catch (error) {
+                if (!cancelled) console.error("Failed to fetch table data:", error);
+            } finally {
+                fetching = false;
+            }
+        }
+
+        async function initColumns() {
+            if (columnsOrFetch === undefined) return;
+            try {
+                const resolvedColumns = Array.isArray(columnsOrFetch)
+                    ? columnsOrFetch
+                    : await columnsOrFetch();
+                if (!cancelled) setColumns(resolvedColumns);
+            } catch (error) {
+                if (!cancelled) console.error("Failed to fetch columns:", error);
+            }
+        }
+
+        initColumns();
+        refresh();
+
+        const iid = setInterval(refresh, refreshInterval);
+        return () => {
+            cancelled = true;
+            clearInterval(iid);
+        };
+    }, [columnsOrFetch, refreshInterval, fetchData]);
+
+    return <TSTable data={data} columns={columns} groupBy={groupby} enableFiltering />;
+}

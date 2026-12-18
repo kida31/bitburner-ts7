@@ -1,3 +1,11 @@
+/**
+ * Provides a port-based storage service that synchronizes shared in-memory
+ * storage with the persistent database file (DB_SOURCE_FILE).
+ *
+ * Must run on home. Initializes the storage port from the database file and
+ * continuously listens for updates from other scripts, persisting changes
+ * to disk and logging write operations with their source metadata.
+ */
 import { NS } from "@ns";
 import { getStorageLocal, initStorage, setStorageLocal, StorageObject } from "../storage";
 import { getPortValue, getPortValueNext, setPortValue } from "./ports";
