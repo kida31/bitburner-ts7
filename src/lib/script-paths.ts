@@ -12,3 +12,6 @@ export const HOME_WRITEFULL_SCRIPT = "scripts/localwritefull.js";
 export const LOOPBATCH_SCRIPT = "loopbatch.js";
 export const AUTOSTART_SCRIPTS = ["autostart/nukeall.js", "autostart/portstorage.js"] as const;
 export const PREPARE_SCRIPT = "prepare.js";
+
+// --- bg processes
+export const BG_PS = "scripts/bg.gps.js"

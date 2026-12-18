@@ -31,6 +31,9 @@ export async function getPortNext<T>(ns: NS, portNumber: number): Promise<T> {
     return value;
 }
 
+export const setPidPortValue: <T>(ns: NS, value: T) => void = setPidPort;
+
+/** Deprecated. Use getPortValueNext */
 export function setPidPort<T>(ns: NS, value: T): void {
     setPortValue(ns, ns.pid, value);
 }

@@ -26,7 +26,7 @@ type ClusterRunOptions = {
 const RESERVED_RAM: {
     [hostname: string]: number | undefined;
 } = {
-    home: 32,
+    home: 128,
 };
 
 function sumArray(arr: number[]): number {
@@ -139,7 +139,7 @@ function filterAvailableServers(cluster: ClusterInfo): void {
 }
 
 function pickDestination(cluster: ClusterInfo, scriptRamBase: number): ServerRamInfo | undefined {
-    return cluster.servers.find((s) => s.ramAvailable >= scriptRamBase);
+    return cluster.servers.sort(putHomeLast).find((s) => s.ramAvailable >= scriptRamBase);
 }
 
 function ensureScriptOnHost(ns: NS, script: string, hostname: string): void {
@@ -180,6 +180,13 @@ function execThreadsOnHost(
         );
     }
     return pid;
+}
+
+function putHomeLast(a: ServerRamInfo, b: ServerRamInfo) {
+    if (a.hostname === "home") return 1;
+    if (b.hostname === "home") return -1;
+
+    return a.ramAvailable - b.ramAvailable;
 }
 
 // --- Distribution loop ---
