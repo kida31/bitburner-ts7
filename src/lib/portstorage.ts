@@ -7,13 +7,13 @@
  * to disk and logging write operations with their source metadata.
  */
 import { NS } from "@ns";
-import { getStorageLocal, initStorage, setStorageLocal, StorageObject } from "../storage";
-import { getPortValue, getPortValueNext, setPortValue } from "./ports";
+import { getPortValue, setPortValue } from "./communication/ports";
 
-const STORAGE_PORT = 1;
-const AUDIT_PORT = 2;
+export const STORAGE_PORT = 1;
+export const AUDIT_PORT = 2;
 
-type WritePayload = {
+export type StorageObject = Record<string, unknown>;
+export type WritePayload = {
     key: string;
     value: any;
     source: {
@@ -24,18 +24,19 @@ type WritePayload = {
     };
 };
 
+/** An in-memory storage, allowing synchronous communication between scripts. Wraps port write/read to a common name-space. */
 export const PortStorage = {
     get<T>(ns: NS, key: string) {
         const st = getPortValue<StorageObject>(ns, STORAGE_PORT);
         if (!st) {
-            throw Error("StoragePort is not available. Make sure to call startPortStorage.");
+            throw Error("StoragePort is not available. Make sure to initialize the storage");
         }
         return st[key] as T;
     },
     set<T>(ns: NS, key: string, value: T) {
         const st = getPortValue<StorageObject>(ns, STORAGE_PORT);
         if (!st) {
-            throw Error("StoragePort is not available. Make sure to call startPortStorage.");
+            throw Error("StoragePort is not available. Make sure to initialize the storage");
         }
         st[key] = value;
         setPortValue(ns, STORAGE_PORT, st);
@@ -53,7 +54,7 @@ export const PortStorage = {
     remove(ns: NS, key: string) {
         const st = getPortValue<StorageObject>(ns, STORAGE_PORT);
         if (!st) {
-            throw Error("StoragePort is not available. Make sure to call startPortStorage.");
+            throw Error("StoragePort is not available. Make sure to initialize the storage");
         }
         delete st[key];
         setPortValue(ns, STORAGE_PORT, st);
@@ -68,32 +69,22 @@ export const PortStorage = {
             },
         } satisfies WritePayload);
     },
+    all(ns: NS): StorageObject {
+        const st = getPortValue<StorageObject>(ns, STORAGE_PORT);
+        if (!st) {
+            throw Error("StoragePort is not available. Make sure to initialize the storage");
+        }
+        return st;
+    },
 };
 
-export async function startPortStorage(ns: NS) {
-    if (ns.getHostname() !== "home") {
-        throw Error("Must not execute this outside of home.");
-    }
-
-    initStorage(ns);
-
-    const st = getStorageLocal(ns);
-    setPortValue(ns, STORAGE_PORT, st);
-    ns.tprint("SUCCESS PortStorage is ready");
-    function getTimestampBlock() {
-        return `${new Date().toISOString()}  `;
-    }
-    while (true) {
-        ns.print("DEBUG\t", getTimestampBlock(), "Waiting for next write...");
-        const value = await getPortValueNext<StorageObject>(ns, STORAGE_PORT);
-        const meta = getPortValue<WritePayload>(ns, AUDIT_PORT);
-        ns.print("LOG\t", getTimestampBlock(), meta);
-        if (!value) {
-            ns.print("ERROR\t", "PortStorage is empty. Unexpected Error");
-            throw Error("PortStorage is empty. Unexpected Error");
-        }
-        setStorageLocal(ns, value);
-        ns.print("INFO\t", getTimestampBlock(), "Synced storage file");
-        ns.ui.setTailTitle("PortStorage - Last Update: " + getTimestampBlock());
+export function initPortStorage(ns: NS, store: StorageObject): boolean {
+    if (getPortValue<StorageObject>(ns, STORAGE_PORT)) {
+        ns.tprint("INFO Could not initialize. Port storage already exists.");
+        return false;
+    } else {
+        setPortValue(ns, STORAGE_PORT, store);
+        ns.tprint("SUCCESS initialized port storage");
+        return true;
     }
 }

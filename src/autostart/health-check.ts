@@ -1,6 +1,9 @@
 import { NS } from "@ns";
 import { singleInstance } from "/lib/magic";
-import { PORT_COM_SCRIPT } from "/lib/script-paths";
+import { PortStorage } from "../lib/portstorage";
+import { STORAGE_SYNC_SCRIPT } from "/lib/script-paths";
+
+type BTest = [action: () => boolean | Promise<boolean>, description: string, hint?: string];
 
 export async function main(ns: NS) {
     ns.disableLog("ALL");
@@ -8,25 +11,17 @@ export async function main(ns: NS) {
     await singleInstance(ns, "force", { ignoreArgs: true });
 
     const tests: BTest[] = [
-        [
-            () => ns.isRunning(PORT_COM_SCRIPT, "home"),
-            "port communication online",
-            "Start the script from home.",
-        ],
+        [async () => ns.scriptRunning(STORAGE_SYNC_SCRIPT), "storage online", "Check PortStorage"],
     ];
 
-    if (runTests(ns, tests).some((t) => !t)) {
-        throw Error("Health Check failed. Check terminal.");
-    }
-
-    ns.tprint("SUCCESS all health checks passed");
-    ns.print("SUCCESS all health checks passed");
-
-    // definitions
-    type BTest = [action: () => boolean, description: string, hint?: string];
-    function runTests(ns: NS, tests: BTest[]) {
-        return tests.map(([action, description, hint]) => {
-            const result = action();
+    const results = await Promise.all(
+        tests.map(async ([action, description, hint]) => {
+            let result = false;
+            try {
+                result = await action();
+            } catch (error) {
+                ns.print("ERROR\t", description, String(error));
+            }
             if (result) {
                 ns.print("SUCCESS\t", description);
             } else {
@@ -34,6 +29,13 @@ export async function main(ns: NS) {
                 ns.print("ERROR\t", description, hint ? `: ${hint}` : "");
             }
             return result;
-        });
+        }),
+    );
+
+    if (results.some((result) => !result)) {
+        throw Error("Health Check failed. Check terminal.");
     }
+
+    ns.tprint("SUCCESS all health checks passed");
+    ns.print("SUCCESS all health checks passed");
 }

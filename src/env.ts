@@ -1,20 +1,21 @@
 import { AutocompleteData, NS } from "@ns";
 import { createCLI } from "./lib/terminal/cli";
-import { getStorageLocal, getValueLocal, setValueLocal } from "./lib/storage";
+import { Cheese } from "./lib/cheese";
+import { DotEnv } from "./lib/dotenv";
 
-const GLOBAL_CONFIG_KEY = "config.js_keys" as const as keyof typeof globalThis;
+export const CHEESE_ENV_KEYS = "env.js_keys" as const as keyof typeof globalThis;
 
 const cli = createCLI({
-    name: "Config",
+    name: "env",
     commands: {
         get: {
             run: async (ns, args) => {
                 const [key, ..._] = args;
                 if (key === undefined) {
-                    const st = getStorageLocal(ns);
+                    const st = DotEnv.all(ns);
                     ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
                 } else {
-                    const value = await getValueLocal(ns, key as string);
+                    const value = DotEnv.get(ns, key as string);
                     ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
                 }
             },
@@ -22,34 +23,42 @@ const cli = createCLI({
         set: {
             run: async (ns, args) => {
                 const [key, value, ..._] = args;
-                setValueLocal(ns, key as string, value);
+                DotEnv.set(ns, key as string, value);
                 ns.tprint(`SUCCESS Set ${key}=${value}`);
+            },
+        },
+        unset: {
+            run: async (ns, args) => {
+                const [key, ..._] = args;
+
+                DotEnv.remove(ns, key as string);
+                ns.tprint(`SUCCESS Unset ${key}`);
             },
         },
     },
     autocomplete(data, args) {
-        const keyList: string[] = globalThis[GLOBAL_CONFIG_KEY] ?? [];
+        const keyList: string[] = Cheese.getValue<string[]>(CHEESE_ENV_KEYS) ?? [];
         const options = [["get", "set"], keyList];
         const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
         return options[argIndex] ?? [];
     },
+    run(ns) {
+        const st = DotEnv.all(ns);
+        ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+    },
 });
 
 export async function main(ns: NS) {
-    ns.ramOverride(1.75); // cli.run causes +1GB mistakenly
     if (ns.getHostname() !== "home") {
         throw Error("Can only modify config from 'home'");
     }
-    
-    const st = getStorageLocal(ns);
-    // @ts-expect-error
-    globalThis[GLOBAL_CONFIG_KEY] = Object.keys(st);
 
+    ns.ramOverride(1.75); // cli.run causes +1GB mistakenly
     await cli.run(ns);
 }
 
 /**
- * @param {AutocompleteData} data - context about the game, useful when autocompleting
+ * @param {AutocompleteData} data - context about the game, useful for autocompleting
  * @param {string[]} args - current arguments, not including "run script.js"
  * @returns {string[]} - the array of possible autocomplete options
  */

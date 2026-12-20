@@ -2,7 +2,7 @@ import { AutocompleteData, NS } from "@ns";
 import { planBatch } from "./lib/hacking/batch";
 import { execOnCluster } from "./lib/cluster";
 import { getPrepHeuristic, isPrepared } from "./lib/victimprep";
-import { getValue } from "./lib/storage";
+import { DotEnv } from "./lib/dotenv";
 
 export async function main(ns: NS): Promise<void> {
     const target = ns.args[0] as string;
@@ -12,7 +12,8 @@ export async function main(ns: NS): Promise<void> {
         return;
     }
 
-    const plan = planBatch(ns, target, await getValue(ns, "hack_fraction"));
+    const hackFraction = DotEnv.get<number>(ns, "hackFraction") ?? 0.05;
+    const plan = planBatch(ns, target, hackFraction);
 
     ns.print(plan);
     ns.print("Expected time to finish: Delay+" + ns.getWeakenTime(target) / 1000);

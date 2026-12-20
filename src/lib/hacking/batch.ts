@@ -1,6 +1,7 @@
 import { NS, ScriptArg } from "@ns";
 import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
-import { PortStorage } from "../communication/portstorage";
+import { PortStorage } from "../portstorage";
+import { DotEnv } from "../dotenv";
 
 type RunInfo = {
     script: string;
@@ -23,7 +24,7 @@ export function planBatch(
     target: string,
     hackFraction: number = DEFAULT_HACK_FRACTION,
 ): RunInfo[] {
-    const minDelayMs = PortStorage.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
+    const minDelayMs = DotEnv.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
 
     // How many hacking threads, assume single security fix
     const flatHackAmount = hackFraction * ns.getServerMaxMoney(target);
