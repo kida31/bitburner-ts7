@@ -5,6 +5,7 @@ import { HACK_SCRIPT, HWGW_SCRIPT } from "./lib/script-paths";
 import { isPrepared } from "./lib/victimprep";
 import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
+import { calcSimpleScore } from "./lib/hacking/targeting";
 
 export async function main(ns: NS): Promise<void> {
     const data = ns.flags([
@@ -71,35 +72,38 @@ function GScanTable({
 
     return (
         asTable(
-            showedServers.map((name) => {
-                const srv = ns.getServer(name);
-                const minSec = ns.getServerMinSecurityLevel(name);
-                const curSec = ns.getServerSecurityLevel(name);
-                const isTargeted =
-                    ps
-                        .filter((p) => p.filename === HACK_SCRIPT || p.filename === HWGW_SCRIPT)
-                        .filter((p) => p.args[0] === name).length > 0;
-                const data: any = {
-                    host: name,
-                    "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
-                    "money %":
-                        srv.moneyAvailable && srv.moneyMax
-                            ? asPercent(srv.moneyAvailable / srv.moneyMax)
-                            : "",
-                    "security %": asPercent(curSec / minSec),
-                    RAM: srv.maxRam,
-                    root: srv.hasAdminRights ? "yes" : "",
-                    backdoor: srv.backdoorInstalled ? "yes" : "",
-                    distance: distance[name],
-                    reqHack: srv.requiredHackingSkill ?? "-",
-                    targeted: isTargeted ? "x" : "",
-                    prepped: isPrepared(ns, name) ? "x" : "",
-                };
-                if (!showUnhackable) {
-                    delete data.root;
-                }
-                return data;
-            }),
+            showedServers
+                .map((hostname) => {
+                    const srv = ns.getServer(hostname);
+                    const minSec = ns.getServerMinSecurityLevel(hostname);
+                    const curSec = ns.getServerSecurityLevel(hostname);
+                    const isTargeted =
+                        ps
+                            .filter((p) => p.filename === HACK_SCRIPT || p.filename === HWGW_SCRIPT)
+                            .filter((p) => p.args[0] === hostname).length > 0;
+                    const data: any = {
+                        host: hostname,
+                        "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
+                        "money %":
+                            srv.moneyAvailable && srv.moneyMax
+                                ? asPercent(srv.moneyAvailable / srv.moneyMax)
+                                : "",
+                        "security %": asPercent(curSec / minSec),
+                        RAM: srv.maxRam,
+                        root: srv.hasAdminRights ? "yes" : "",
+                        backdoor: srv.backdoorInstalled ? "yes" : "",
+                        distance: distance[hostname],
+                        reqHack: srv.requiredHackingSkill ?? "-",
+                        targeted: isTargeted ? "x" : "",
+                        prepped: isPrepared(ns, hostname) ? "x" : "",
+                        score: calcSimpleScore(ns, hostname),
+                    };
+                    if (!showUnhackable) {
+                        delete data.root;
+                    }
+                    return data;
+                })
+                .sort((a, b) => a.score - b.score),
         ) + `Showing ${showedServers.length} out of ${servers.length} servers.`
     );
 }

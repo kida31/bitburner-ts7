@@ -1,7 +1,7 @@
 import { NS } from "@ns";
 import { PortStorage } from "./portstorage";
 
-function loadNamespace(namespace: string, create: boolean = true) {
+export function loadNamespace(namespace: string, create: boolean = true) {
     function _loadObj(ns: NS) {
         const obj = PortStorage.get<Record<string, unknown>>(ns, namespace);
         if (obj !== undefined) return obj;
