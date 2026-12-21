@@ -14,7 +14,11 @@ export const LOOPBATCH_SCRIPT = "loopbatch.js";
 export const PREPARE_SCRIPT = "prepare.js";
 
 // --- auto start
-export const AUTOSTART_SCRIPTS = ["autostart/nukeall.js", STORAGE_SYNC_SCRIPT] as const;
+export const AUTOSTART_SCRIPTS = [
+    STORAGE_SYNC_SCRIPT,
+    "autostart/nukeall.js",
+    "autostart/betterhud.js",
+] as const;
 
 // --- bg processes
 export const BG_PS = "scripts/bg.gps.js";

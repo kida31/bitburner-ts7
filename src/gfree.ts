@@ -2,6 +2,7 @@ import { NS, ScriptArg } from "@ns";
 import { getCluster } from "/lib/cluster";
 import { asTable } from "./lib/terminal/pretty";
 import { singleInstance } from "./lib/magic";
+import { OverviewData, OverviewExtension } from "./lib/terminal/overview-ext";
 
 function toRam(ns: NS, ref: ScriptArg): number {
     if (typeof ref === "string") {
@@ -27,6 +28,10 @@ export async function main(ns: NS): Promise<void> {
     const unit = ns.args[0] ? toRam(ns, ns.args[0]) : 0;
     const fRam = (r: number) => ns.format.ram(r, 2);
 
+    ns.atExit(() => {
+        OverviewExtension.remove(ns, "gfree");
+    });
+
     function generateText() {
         const cluster = getCluster(ns, unit);
         cluster.servers = cluster.servers
@@ -34,23 +39,43 @@ export async function main(ns: NS): Promise<void> {
             .sort((a, b) => b.ramMax - a.ramMax);
 
         const totalUsedPc = Math.min(1, cluster.ramUsed / cluster.ramMax);
+        const serverInfos = cluster.servers.map((srv) => {
+            const usedPc = Math.min(1, srv.ramUsed / srv.ramMax);
+            return {
+                // ...srv,
+                host: srv.hostname,
+                used: fRam(srv.ramUsed),
+                reserved: fRam(srv.ramReserved ?? 0),
+                max: fRam(srv.ramMax),
+                "used %": ns.format.percent(usedPc, 2),
+            };
+        });
+
+        OverviewExtension.set<OverviewData>(ns, "gfree", {
+            rows: [
+                { label: "RAM\t............", value: "\n" },
+                { label: "> Total", value: ns.format.ram(cluster.ramMax) },
+                { label: "> Used%", value: ns.format.percent(totalUsedPc, 2) },
+                { label: "> available", value: ns.format.ram(cluster.ramAvailable) },
+                {
+                    label: "> home",
+                    value: ns.format.ram(ns.getServerMaxRam("home") - ns.getServerUsedRam("home")),
+                },
+                // { label: "Total RAM", value: ns.format.ram(cluster.ramMax), priority: 9.7 },
+            ],
+        });
+
+        const columns: (keyof (typeof serverInfos)[number])[] = [
+            "host",
+            "used %",
+            "used",
+            "max",
+            "reserved",
+        ];
 
         return (
             "INFO \n" +
-            asTable(
-                cluster.servers.map((srv) => {
-                    const usedPc = Math.min(1, srv.ramUsed / srv.ramMax);
-                    return {
-                        // ...srv,
-                        host: srv.hostname,
-                        used: fRam(srv.ramUsed),
-                        reserved: fRam(srv.ramReserved ?? 0),
-                        max: fRam(srv.ramMax),
-                        "used %": ns.format.percent(usedPc, 2),
-                    };
-                }),
-                ["host", "used %", "used", "max", "reserved"],
-            ) +
+            asTable(serverInfos, columns) +
             "\n" +
             `Total Usage: ${ns.format.percent(totalUsedPc, 2)}% (${fRam(cluster.ramUsed)} / ${fRam(cluster.ramMax)})\n`
         );

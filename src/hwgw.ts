@@ -15,7 +15,7 @@ export async function main(ns: NS): Promise<void> {
     const hackFraction = DotEnv.get<number>(ns, "hackFraction") ?? 0.05;
     const plan = planBatch(ns, target, hackFraction);
 
-    ns.print(plan);
+    ns.print(plan.map((t) => JSON.stringify(t)).join("\n"));
     ns.print("Expected time to finish: Delay+" + ns.getWeakenTime(target) / 1000);
 
     const pidSets = plan.map((p) =>
@@ -28,8 +28,11 @@ export async function main(ns: NS): Promise<void> {
     const pids = pidSets.flatMap((s) => s);
     if (pids.some((p) => p === 0) || pidSets.some((s) => s.length === 0)) {
         const pending = pids.filter((p) => p !== 0);
-        ns.print("Some failed to start. Cancelling pending...", pending.length);
+        ns.print(
+            `Some failed to start. Cancelling pending (${pending.length})... (waiting ${1000 / 1000}s)`,
+        );
         pending.forEach((p) => ns.kill(p));
+        await ns.sleep(1_000);
     }
 }
 
@@ -42,12 +45,12 @@ async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
         }
 
         const score = getPrepHeuristic(ns, target);
-        ns.print(`INFO target fully not prepared. (score=${score}`);
-        if (score > 0.9) {
+        ns.print(`INFO target not fully prepped. (score=${score}`);
+        if (score > 0.95) {
             return true;
         }
         ns.print(`Retrying...`);
-        await ns.sleep(100);
+        await ns.sleep(150);
     }
 
     return false;

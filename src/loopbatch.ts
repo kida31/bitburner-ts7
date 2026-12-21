@@ -5,6 +5,7 @@ import { DotEnv } from "./lib/dotenv";
 
 // test file for misc function calls
 export async function main(ns: NS): Promise<void> {
+    ns.disableLog("ALL");
     await singleInstance(ns, "force");
     ns.print("Hello World");
     while (true) {

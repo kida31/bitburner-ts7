@@ -1,6 +1,5 @@
 import { NS, ScriptArg } from "@ns";
 import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
-import { PortStorage } from "../portstorage";
 import { DotEnv } from "../dotenv";
 
 type RunInfo = {
@@ -75,10 +74,11 @@ export function planBatch(
 
     // Order should not matter with delays. Ordered manual delay start should sort themselves
     return [
-        { script: WEAKEN_SCRIPT, args: [target, delayW1], threads: tWeaken1 },
-        { script: WEAKEN_SCRIPT, args: [target, delayW2], threads: tWeaken2 },
+        // revert to w1, w2, h, g if it fails for delay=0
         { script: HACK_SCRIPT, args: [target, delayH], threads: tHack },
+        { script: WEAKEN_SCRIPT, args: [target, delayW1], threads: tWeaken1 },
         { script: GROW_SCRIPT, args: [target, delayG], threads: tGrow },
+        { script: WEAKEN_SCRIPT, args: [target, delayW2], threads: tWeaken2 },
     ];
 }
 
@@ -98,25 +98,13 @@ function assert(b: boolean, msg: string) {
     }
 }
 
-export function planGW(
-    ns: NS,
-    target: string,
-    targetFraction: number = 1.0,
-    cleanupSecurity: boolean = false,
-): RunInfo[] {
-    const minDelayMs = 200;
+export function planGW(ns: NS, target: string, targetGrowth: number = 1.001): RunInfo[] {
+    const minDelayMs = DotEnv.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
 
-    ns.formulas.hacking.growPercent;
     // How much money we want to end up with (capped at maxMoney)
-    const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 1); // floor to avoid /0
+    const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 1); // max to avoid /0
     const maxMoney = ns.getServerMaxMoney(target);
-    const desiredMoney = Math.min(maxMoney * targetFraction, maxMoney);
-
-    if (currentMoney >= desiredMoney) {
-        throw Error(
-            `Target ${target} already at or above desired money (${currentMoney} >= ${desiredMoney})`,
-        );
-    }
+    const desiredMoney = Math.min(currentMoney * targetGrowth, maxMoney);
 
     // Grow threads needed to reach desiredMoney
     const growthReq = desiredMoney / currentMoney;
@@ -126,55 +114,28 @@ export function planGW(
 
     // Weaken threads to compensate for the grow's security increase
     const growSecCost = tGrow * DSEC_GROW;
-    const tWeaken2 = Math.ceil(growSecCost / DSEC_WEAKEN);
-    assertPositiveNotZero(tWeaken2, "weaken2 threads");
+    const tWeaken = Math.ceil(growSecCost / DSEC_WEAKEN);
+    assertPositiveNotZero(tWeaken, "weaken2 threads");
 
     // Optional: extra weaken pass to first return security to minimum
-    let tWeaken1 = 0;
-    if (cleanupSecurity) {
-        const secDelta = Math.max(
-            0,
-            ns.getServerSecurityLevel(target) - ns.getServerMinSecurityLevel(target),
-        );
-        tWeaken1 = Math.ceil(secDelta / DSEC_WEAKEN);
-    }
-
     const gTime = ns.getGrowTime(target);
     const wTime = ns.getWeakenTime(target);
 
     const runs: RunInfo[] = [];
 
-    if (tWeaken1 > 0) {
-        // Three-phase: weaken1 (cleanup) → grow → weaken2 (post-grow fixup)
-        const cw1 = wTime; // weaken1 lands at wTime
-        const cg = cw1 + minDelayMs; // grow lands 200ms later
-        const cw2 = cw1 + 2 * minDelayMs; // weaken2 lands 400ms after weaken1
+    // Two-phase: grow → weaken (weaken lands after grow so grow's
+    // security bump is cleaned up, not the other way around)
+    const cw = wTime + minDelayMs; // weaken lands after a delay for safety
+    const cg = cw - minDelayMs; // grow lands at wTime - delay
 
-        const delayW1 = 0;
-        const delayG = cg - gTime;
-        const delayW2 = cw2 - wTime;
+    const delayW = cw - wTime; // just the minDelay
+    const delayG = cg - gTime; // should be 0
 
-        assert(delayG >= 0, `grow delay negative: ${delayG}`);
-        assert(delayW2 >= 0, `weaken2 delay negative: ${delayW2}`);
+    assert(delayG > 0, `grow delay greater 0: ${delayG}`);
+    assert(delayW > 0, `weaken delay greater than expected min: ${delayW}`);
 
-        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW1], threads: tWeaken1 });
-        runs.push({ script: GROW_SCRIPT, args: [target, delayG], threads: tGrow });
-        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW2], threads: tWeaken2 });
-    } else {
-        // Two-phase: grow → weaken (weaken lands after grow so grow's
-        // security bump is cleaned up, not the other way around)
-        const cg = wTime; // grow lands at wTime
-        const cw = cg + minDelayMs; // weaken lands 200ms after grow
-
-        const delayG = cg - gTime;
-        const delayW = cw - wTime;
-
-        assert(delayG >= 0, `grow delay negative: ${delayG}`);
-        assert(delayW >= 0, `weaken delay negative: ${delayW}`);
-
-        runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW], threads: tWeaken2 });
-        runs.push({ script: GROW_SCRIPT, args: [target, delayG], threads: tGrow });
-    }
+    runs.push({ script: GROW_SCRIPT, args: [target, delayG], threads: tGrow });
+    runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW], threads: tWeaken });
 
     return runs;
 }
