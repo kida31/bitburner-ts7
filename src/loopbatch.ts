@@ -1,14 +1,17 @@
 import { AutocompleteData, NS } from "@ns";
 import { main as runHwgw } from "./hwgw";
 import { singleInstance } from "./lib/magic";
+import { DotEnv } from "./lib/dotenv";
 
 // test file for misc function calls
 export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force");
     ns.print("Hello World");
-    const INTERVAL_MS = 800;
     while (true) {
+        const minDelay = DotEnv.get<number>(ns, "minDelay") ?? 200;
+        const INTERVAL_MS = Math.ceil(1.1 * 3 * minDelay);
         ns.print("Starting hwgw.");
+        ns.ui.setTailTitle(`loop hwgw ${ns.args} minDelay=${minDelay}`);
         await runHwgw(ns);
         await ns.sleep(INTERVAL_MS);
     }

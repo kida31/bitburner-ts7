@@ -44,7 +44,7 @@ export function planBatch(
     const stolenFraction = tHack * ns.hackAnalyze(target);
     const growthReq = 1.0 / (1.0 - stolenFraction);
     assert(growthReq > 1, "GrowthReq");
-    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq)); // affected by cores
+    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq) * 1.02); // affected by cores + 2% padding
     assert(tGrow > 0, "grow threads");
 
     // Weaken2

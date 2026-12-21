@@ -1,5 +1,5 @@
 import { NS } from "@ns";
-import { loadNamespace } from "../dotenv";
+import { loadNamespace } from "../portstorage";
 
 const BASE_MEMBER_NAME = "member";
 const MEMBER_NAMES = [

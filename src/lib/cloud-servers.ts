@@ -66,7 +66,8 @@ export function sortedUpgradeOptions(
         .sort((a, b) => {
             if (b.value !== a.value) return b.value - a.value; // 1) best value
             if (b.cost !== a.cost) return b.cost - a.cost; // 2) highest cost
-            return (a.type === "purchase" ? 0 : 1) - (b.type === "purchase" ? 0 : 1); // 3) purchase > upgrade
+            const typeOrder = ["upgrade", "purchase"] as const satisfies (typeof a.type)[]; // 3) purchase > upgrade
+            return typeOrder.indexOf(a.type) -  typeOrder.indexOf(b.type); 
         });
 
     return options;
