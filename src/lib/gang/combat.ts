@@ -1,5 +1,5 @@
-import { NS, GangTaskName } from "@ns";
-import { GangAugmentation, GangUpgrade } from "./enums";
+import { NS, GangTaskName, GangMemberUpgradeName } from "@ns";
+import { GANG_AUGMENTATION, GangAugmentation, GangUpgrade } from "./enums";
 import { isAscensionCandidate } from "./members";
 
 const COMBAT_UPGRADES: GangUpgrade[] = [
@@ -46,18 +46,12 @@ const COMBAT_AUGMENTATIONS: GangAugmentation[] = [
 export function buyStuffForGang(ns: NS) {
     const members = ns.gang.getMemberNames().map((m) => ns.gang.getMemberInformation(m));
 
-    const { upgrades, augmentations } = getAffordablePurchases(ns);
+    const upgrades = getAffordableFullPurchases(ns);
     let count = 0;
     for (const m of members) {
         for (const eName of upgrades) {
             if (ns.gang.purchaseEquipment(m.name, eName)) {
                 ns.print(`Purchased '${eName}' for '${m.name}`);
-                count++;
-            }
-        }
-        for (const aName of augmentations) {
-            if (ns.gang.purchaseEquipment(m.name, aName)) {
-                ns.print(`Purchased '${aName}' for '${m.name}`);
                 count++;
             }
         }
@@ -67,6 +61,7 @@ export function buyStuffForGang(ns: NS) {
 }
 
 export async function testAscension(ns: NS) {
+    const ascended = [];
     for (const [idx, memberName] of ns.gang.getMemberNames().entries()) {
         const isWorthAsc = isAscensionCandidate(ns, memberName, idx);
 
@@ -76,9 +71,11 @@ export async function testAscension(ns: NS) {
             )) as boolean;
             if (b && ns.gang.ascendMember(memberName)) {
                 ns.print("Ascended ", memberName);
+                ascended.push(memberName);
             }
         }
     }
+    return ascended;
 }
 
 export function assignTaskAll(ns: NS, task: GangTaskName) {
@@ -88,23 +85,18 @@ export function assignTaskAll(ns: NS, task: GangTaskName) {
     }
 }
 
-function getAffordablePurchases(ns: NS) {
+function getAffordableFullPurchases(ns: NS) {
     const members = ns.gang.getMemberNames();
+    let budget = ns.getServerMoneyAvailable("home");
 
-    const budget = ns.getServerMoneyAvailable("home");
-    const upgCostTh = 0.5 / members.length;
-    const augCostTh = 0.5 / members.length;
+    const allEquipments = [...COMBAT_UPGRADES, ...COMBAT_AUGMENTATIONS].map((e) => ({
+        name: e,
+        cost: ns.gang.getEquipmentCost(e),
+    }));
 
-    const maxUpgradeCost = budget * upgCostTh;
-    const maxAugCost = budget * augCostTh;
+    type Eq = (typeof allEquipments)[number];
 
-    // Realistically, if you can afford augmentations, you can afford all weapons.
-    // if you can barely afford weapons, you cannot afford any augmentations. So they can be the same number
+    const getFullSetCost = (equipment: Eq) => equipment.cost * members.length;
 
-    return {
-        upgrades: COMBAT_UPGRADES.filter((upg) => ns.gang.getEquipmentCost(upg) <= maxUpgradeCost),
-        augmentations: COMBAT_AUGMENTATIONS.filter(
-            (aug) => ns.gang.getEquipmentCost(aug) <= maxAugCost,
-        ),
-    };
+    return allEquipments.filter((e) => getFullSetCost(e) < budget).map((e) => e.name);
 }

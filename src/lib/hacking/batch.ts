@@ -1,6 +1,7 @@
 import { NS, ScriptArg } from "@ns";
 import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
 import { DotEnv } from "../dotenv";
+import { execOnCluster } from "../cluster";
 
 type RunInfo = {
     script: string;
@@ -24,7 +25,9 @@ export function planBatch(
     hackFraction: number = DEFAULT_HACK_FRACTION,
 ): RunInfo[] {
     const minDelayMs = DotEnv.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
-
+    if (typeof minDelayMs !== "number") {
+        throw Error("minDelay is not a number");
+    }
     // How many hacking threads, assume single security fix
     const flatHackAmount = hackFraction * ns.getServerMaxMoney(target);
     const tHack = Math.ceil(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
@@ -98,8 +101,19 @@ function assert(b: boolean, msg: string) {
     }
 }
 
-export function planGW(ns: NS, target: string, targetGrowth: number = 1.001): RunInfo[] {
-    const minDelayMs = DotEnv.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
+function assertwarn(b: boolean, msg: string, ns: NS) {
+    if (!b) {
+        ns.tprint("WARN ", msg);
+    }
+}
+
+export function planGW(
+    ns: NS,
+    target: string,
+    targetGrowth: number = 1.001,
+    efficientGrow: boolean = true, // efficient vs exact grow. efficient might need to much ram at the beginning
+): RunInfo[] {
+    const minDelayMs: number = DotEnv.get<number>(ns, CONFIG_KEY_MIN_DELAY) ?? DEFAULT_MIN_DELAY;
 
     // How much money we want to end up with (capped at maxMoney)
     const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 1); // max to avoid /0
@@ -108,8 +122,16 @@ export function planGW(ns: NS, target: string, targetGrowth: number = 1.001): Ru
 
     // Grow threads needed to reach desiredMoney
     const growthReq = desiredMoney / currentMoney;
-    assert(growthReq > 1, "growthReq must be > 1");
-    const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq));
+    assert(growthReq >= 1, "growthReq must be > 1");
+    const tGrow = (() => {
+        const exactVal = Math.ceil(ns.growthAnalyze(target, growthReq));
+        if (efficientGrow) {
+            return Math.max(12, exactVal); // weaken to grow is 1:12.5 ratio. ALternative, round up to 25
+        } else {
+            return exactVal;
+        }
+    })();
+
     assertPositiveNotZero(tGrow, "grow threads");
 
     // Weaken threads to compensate for the grow's security increase
@@ -131,11 +153,41 @@ export function planGW(ns: NS, target: string, targetGrowth: number = 1.001): Ru
     const delayW = cw - wTime; // just the minDelay
     const delayG = cg - gTime; // should be 0
 
-    assert(delayG > 0, `grow delay greater 0: ${delayG}`);
-    assert(delayW > 0, `weaken delay greater than expected min: ${delayW}`);
+    assert(floatGt(delayG, 0), `grow delay greater 0: ${delayG}`);
+    assert(floatEq(delayW, minDelayMs), `weaken delay greater than expected min: ${delayW}`);
+    assert(floatEq(wTime + minDelayMs - minDelayMs, wTime), "mindelay wrong operation. Expected arithmetic equality.");
 
     runs.push({ script: GROW_SCRIPT, args: [target, delayG], threads: tGrow });
     runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW], threads: tWeaken });
-
     return runs;
+}
+
+const EPSILON = 1e-9;
+export const floatEq = (a: number, b: number): boolean => Math.abs(a - b) < EPSILON;
+export const floatNEq = (a: number, b: number): boolean => !floatEq(a, b);
+export const floatGt = (big: number, small: number): boolean => big - small > EPSILON;
+export const floatLt = (small: number, big: number): boolean => floatGt(big, small);
+export const floatGtEq = (big: number, smallish: number): boolean => !floatLt(smallish, big);
+export const floatLtEq = (small: number, bigish: number): boolean => !floatGt(bigish, small);
+
+/** Run all or cancel pending ones if some failed */
+export async function execTransaction(ns: NS, plan: RunInfo[]) {
+    const pidSets = plan.map((p) =>
+        execOnCluster(ns, p.script, {
+            threadOrOptions: p.threads,
+            args: p.args,
+        }),
+    );
+
+    const pids = pidSets.flatMap((s) => s);
+    if (pids.some((p) => p === 0) || pidSets.some((s) => s.length === 0)) {
+        const pending = pids.filter((p) => p !== 0);
+        ns.print(
+            `Some failed to start. Cancelling pending (${pending.length})... (waiting ${1000 / 1000}s)`,
+        );
+        pending.forEach((p) => ns.kill(p));
+        return [];
+    } else {
+        return pids;
+    }
 }

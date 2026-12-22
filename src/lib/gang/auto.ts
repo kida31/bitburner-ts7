@@ -10,7 +10,6 @@ export async function main(ns: NS): Promise<void> {
     while (true) {
         recruitAll(ns);
         buyStuffForGang(ns);
-
     }
 }
 

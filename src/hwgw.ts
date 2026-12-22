@@ -16,7 +16,8 @@ export async function main(ns: NS): Promise<void> {
     const plan = planBatch(ns, target, hackFraction);
 
     ns.print(plan.map((t) => JSON.stringify(t)).join("\n"));
-    ns.print("Expected time to finish: Delay+" + ns.getWeakenTime(target) / 1000);
+    const maxTime = ns.getWeakenTime(target);
+    ns.print("Estimated time to finish: " + ns.format.time(maxTime));
 
     const pidSets = plan.map((p) =>
         execOnCluster(ns, p.script, {
@@ -39,7 +40,7 @@ export async function main(ns: NS): Promise<void> {
 async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
     const MAX_RETRY = 5;
 
-    for (let attempt = 0; attempt < MAX_RETRY; attempt++) {
+    for (let attmpt = 0; attmpt < MAX_RETRY; attmpt++) {
         if (isPrepared(ns, target)) {
             return true;
         }

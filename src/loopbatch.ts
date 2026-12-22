@@ -10,6 +10,9 @@ export async function main(ns: NS): Promise<void> {
     ns.print("Hello World");
     while (true) {
         const minDelay = DotEnv.get<number>(ns, "minDelay") ?? 200;
+        if (typeof minDelay !== "number") {
+            throw Error("minDelay is not a number");
+        }
         const INTERVAL_MS = Math.ceil(1.1 * 3 * minDelay);
         ns.print("Starting hwgw.");
         ns.ui.setTailTitle(`loop hwgw ${ns.args} minDelay=${minDelay}`);

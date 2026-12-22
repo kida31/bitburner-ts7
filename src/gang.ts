@@ -3,15 +3,13 @@ import { createCLI } from "./lib/terminal/cli";
 import { testAscension, assignTaskAll, buyStuffForGang } from "./lib/gang/combat";
 import { recruitAll, renameAll } from "./lib/gang/general";
 import { info } from "./lib/gang/info";
+import { singleInstance } from "./lib/magic";
+import { calcGains } from "./lib/gang/calculations";
 
 export const CHEESE_ENV_KEYS = "env.js_keys" as const as keyof typeof globalThis;
 
-const TASK_ALIASES: { [key: string]: GangTaskName } = {
-    reputation: "Terrorism",
-    money: "Traffick Illegal Arms",
-    respect: "Terrorism",
-    train: "Train Combat",
-};
+type Goal = keyof ReturnType<typeof calcGains> | "train";
+const TASK_GOALS: Goal[] = ["money", "reputation", "respect", "train"] as const;
 
 const cli = createCLI({
     name: "env",
@@ -26,6 +24,7 @@ const cli = createCLI({
                     if (!b) {
                         break;
                     }
+                    await singleInstance(ns, "force");
                 }
                 await waitAndClose(ns, 2000);
             },
@@ -41,6 +40,7 @@ const cli = createCLI({
                     if (!b) {
                         break;
                     }
+                    await singleInstance(ns, "force");
                 }
                 await waitAndClose(ns, 2000);
             },
@@ -49,10 +49,16 @@ const cli = createCLI({
         assign: {
             async run(ns, args, flags) {
                 ns.ui.openTail();
-                const taskName: GangTaskName =
-                    TASK_ALIASES[args[0] as keyof typeof TASK_ALIASES] ?? (args[0] as GangTaskName);
-
-                // ns.tprint(taskName);
+                const goalOrTask = args[0] as unknown;
+                const taskName = (() => {
+                    if (TASK_GOALS.includes(goalOrTask as Goal)) {
+                        const t = getBestTaskFor(ns, goalOrTask as Goal);
+                        ns.tprint("Auto-picked task:", t);
+                        return t;
+                    } else {
+                        return goalOrTask as GangTaskName;
+                    }
+                })();
                 assignTaskAll(ns, taskName);
                 await waitAndClose(ns, 2000);
             },
@@ -63,8 +69,8 @@ const cli = createCLI({
             ],
             autocomplete(data, args) {
                 return [
+                    ...TASK_GOALS,
                     ...Object.values(data.enums.GangTaskName).map((n) => `"${n}"`),
-                    ...Object.keys(TASK_ALIASES),
                 ];
             },
         },
@@ -72,7 +78,8 @@ const cli = createCLI({
             async run(ns) {
                 ns.ui.openTail();
                 ns.print("INFO Testing for ascension candidates");
-                await testAscension(ns);
+                const members = await testAscension(ns);
+                members.forEach((m) => ns.gang.setMemberTask(m, "Train Combat"));
                 ns.print("INFO Complete.");
                 await waitAndClose(ns, 2000);
             },
@@ -110,4 +117,20 @@ export async function main(ns: NS) {
  */
 export function autocomplete(data: AutocompleteData, args: []) {
     return cli.autocomplete(data, args);
+}
+
+function getBestTaskFor(ns: NS, gain: Goal): GangTaskName {
+    if (gain === "train") {
+        return "Train Combat";
+    }
+
+    const members = ns.gang.getMemberNames().map((m) => ns.gang.getMemberInformation(m));
+    const gang = ns.gang.getGangInformation();
+    const tasks = ns.gang.getTaskNames().map((t) => ns.gang.getTaskStats(t));
+
+    const data = tasks.map((t) => ({
+        name: t.name as GangTaskName,
+        ...calcGains(ns, gang, members[0], t),
+    }));
+    return data.sort((a, b) => b[gain] - a[gain])[0].name;
 }

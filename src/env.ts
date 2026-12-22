@@ -1,4 +1,4 @@
-import { AutocompleteData, NS } from "@ns";
+import { AutocompleteData, NS, ScriptArg } from "@ns";
 import { createCLI } from "./lib/terminal/cli";
 import { Cheese } from "./lib/cheese";
 import { DotEnv } from "./lib/dotenv";
@@ -23,7 +23,7 @@ const cli = createCLI({
         set: {
             run: async (ns, args) => {
                 const [key, value, ..._] = args;
-                DotEnv.set(ns, key as string, value);
+                DotEnv.set(ns, key as string, cleanParseValue(value));
                 ns.tprint(`SUCCESS Set ${key}=${value}`);
             },
         },
@@ -64,4 +64,21 @@ export async function main(ns: NS) {
  */
 export function autocomplete(data: AutocompleteData, args: []) {
     return cli.autocomplete(data, args);
+}
+
+// args values are funky. Clean up to expected types
+function cleanParseValue(value: ScriptArg): unknown {
+    if (typeof value !== "string") return value;
+
+    // Try number
+    if (value.trim() !== "" && Number.isFinite(Number(value))) {
+        return Number(value);
+    }
+
+    // Try boolean
+    if (value.toLowerCase() === "true") return true;
+    if (value.toLowerCase() === "false") return false;
+
+    // Fallback to string
+    return value;
 }

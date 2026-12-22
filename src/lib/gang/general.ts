@@ -40,9 +40,10 @@ export function getPollData(ns: NS) {
 
 export function recruitAll(ns: NS) {
     while (true) {
-        const mName = createNameVariant(ns, BASE_MEMBER_NAME);
+        const mName = pickMemberName(ns, ns.gang.getMemberNames().length);
         if (ns.gang.recruitMember(mName)) {
             ns.print("Recruited '", mName, "'");
+            ns.gang.setMemberTask(mName, "Train Combat");
         } else {
             ns.print("Cannot recruit any more. (current=", ns.gang.getMemberNames().length, ")");
             break;

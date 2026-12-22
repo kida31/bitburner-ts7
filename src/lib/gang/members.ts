@@ -1,13 +1,13 @@
 import { GangMemberInfo, GangTaskName, NS } from "@ns";
-import { recruitAll } from "./general";
+import { GangNS, recruitAll } from "./general";
 import { buyStuffForGang } from "./combat";
 
 export function isAscensionCandidate(ns: NS, memberName: string, index: number) {
     const multiTreshhold = 1.0 + 0.05 * (12 - index);
     const res = ns.gang.getAscensionResult(memberName);
-    return [res?.str, res?.def, res?.dex, res?.agi]
-        .map((v) => v ?? 1.0)
-        .some((v) => v >= multiTreshhold);
+    return (
+        Math.min(...[res?.str, res?.def, res?.dex, res?.agi].map((v) => v ?? 1.0)) >= multiTreshhold
+    );
 }
 
 const MEMBER_LIFE_CYCLE = ["train", "respect", "working"] as const satisfies Assignment[];
@@ -42,7 +42,7 @@ function pickTask(ns: NS, state: Assignment): GangTaskName {
     }
 }
 
-const memberState = new Map<string, Assignment>();
+const memberState: Record<string, Assignment> = {};
 
 async function manageMembers(ns: NS) {
     // per cycle calc
@@ -55,18 +55,25 @@ async function manageMembers(ns: NS) {
 }
 
 function updateAssignments(ns: NS, members: GangMemberInfo[]) {
+    // NOTE: One gang cycle is 200ms, so we * 5 for simple /sec calculations
     // init
     members.forEach((m) => {
-        if (!memberState.has(m.name)) memberState.set(m.name, "train");
+        if (!Object.keys(memberState).includes(m.name)) memberState[m.name] = "train";
     });
 
+    //
+
     // Respect -> Working
+    members.filter((m) => m.respectGain * 5 < 0.01).forEach((m) => {
+        memberState[m.name] = "working"; // neglible gains of respect
+    });
 
     // Train -> Respect
 
+
     // Train
     const trainLimit = Math.floor(members.length * MAX_TRAINING_MEMBERS);
-    const currentTrain = members.filter((m) => memberState.get(m.name) === "train").length;
+    const currentTrain = members.filter((m) => memberState[m.name] === "train").length;
     if (currentTrain < trainLimit) {
         for (const [i, m] of members.entries()) {
             if (isAscensionCandidate(ns, m.name, i) && ns.gang.ascendMember(m.name)) {
@@ -76,4 +83,6 @@ function updateAssignments(ns: NS, members: GangMemberInfo[]) {
             }
         }
     }
+
+    GangNS.set(ns, "assignments", memberState);
 }
