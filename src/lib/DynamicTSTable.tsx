@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ReactNode } from "react";
 import { ColumnDefinition, TSTable } from "./TSTable";
 import React from "react";
 
@@ -9,11 +9,13 @@ export function DynamicTSTable<T>({
     refreshInterval,
     columns: columnsOrFetch,
     groupby,
+    rowActions,
 }: {
     data: () => Promise<T[]>;
     refreshInterval: number;
     columns?: ColumnDefinition<T>[] | (() => Promise<ColumnDefinition<T>[]>);
     groupby?: keyof T;
+    rowActions?: (row: T) => ReactNode;
 }) {
     const [data, setData] = useState<T[]>([]);
     const [columns, setColumns] = useState<ColumnDefinition<T>[]>();
@@ -57,5 +59,13 @@ export function DynamicTSTable<T>({
         };
     }, [columnsOrFetch, refreshInterval, fetchData]);
 
-    return <TSTable data={data} columns={columns} groupBy={groupby} enableFiltering />;
+    return (
+        <TSTable
+            data={data}
+            columns={columns}
+            groupBy={groupby}
+            rowActions={rowActions}
+            enableFiltering
+        />
+    );
 }

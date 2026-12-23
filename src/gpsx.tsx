@@ -79,8 +79,51 @@ export async function main(ns: NS): Promise<void> {
             columns={processColumns(ns)}
             groupby={"hostname"}
             refreshInterval={500}
+            rowActions={(row) => (
+                <>
+                    <TailButton ns={ns} pid={row.pid} />
+                    <KillButton ns={ns} pInfo={row} />
+                </>
+            )}
         />,
     );
 
     await ns.asleep(1e10);
+}
+
+function TailButton({ ns, pid }: { ns: NS; pid: number }) {
+    return <button onClick={() => ns.ui.openTail(pid)}>TAIL</button>;
+}
+
+function KillButton({
+    ns,
+    pInfo,
+}: {
+    ns: NS;
+    pInfo: { filename: string; pid: number; hostname: string };
+}) {
+    const TOOLTIP = "Hold SHIFT to skip prompt.";
+    type T = React.MouseEventHandler<HTMLButtonElement> | undefined;
+    const onClick: T = async (event) => {
+        if (event.shiftKey) {
+            ns.kill(pInfo.pid);
+        }
+
+        const userConfirmed = await ns.prompt(
+            `Kill ${pInfo.filename} (PID ${pInfo.pid}) on ${pInfo.hostname}?`,
+            {
+                type: "boolean",
+            },
+        );
+
+        if (userConfirmed) {
+            ns.kill(pInfo.pid);
+        }
+    };
+    return (
+        <button onClick={onClick} title={TOOLTIP}>
+            {" "}
+            KILL{" "}
+        </button>
+    );
 }
