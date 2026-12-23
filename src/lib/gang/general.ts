@@ -53,7 +53,7 @@ export function recruitAll(ns: NS) {
 
 export function pickMemberName(ns: NS, idx: number) {
     if (idx < MEMBER_NAMES.length) {
-        return MEMBER_NAMES[idx];
+        return MEMBER_NAMES[idx] + "-" + (idx + 1);
     } else {
         return createNameVariant(ns, BASE_MEMBER_NAME);
     }

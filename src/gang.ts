@@ -1,15 +1,14 @@
 import { AutocompleteData, GangTaskName, NS } from "@ns";
 import { createCLI } from "./lib/terminal/cli";
-import { testAscension, assignTaskAll, buyStuffForGang } from "./lib/gang/combat";
+import { assignTaskAll, buyStuffForGang } from "./lib/gang/combat";
+import { testAscension } from "./lib/gang/combat";
 import { recruitAll, renameAll } from "./lib/gang/general";
 import { info } from "./lib/gang/info";
 import { singleInstance } from "./lib/magic";
-import { calcGains } from "./lib/gang/calculations";
+import { getBestTaskFor, Goal, TASK_GOALS } from "./lib/gang/calculations";
+import { manageMembersMain } from "./lib/gang/members";
 
 export const CHEESE_ENV_KEYS = "env.js_keys" as const as keyof typeof globalThis;
-
-type Goal = keyof ReturnType<typeof calcGains> | "train";
-const TASK_GOALS: Goal[] = ["money", "reputation", "respect", "train"] as const;
 
 const cli = createCLI({
     name: "env",
@@ -96,8 +95,38 @@ const cli = createCLI({
                 await info(ns);
             },
         },
+        auto: {
+            async run(ns) {
+                await singleInstance(ns, "force");
+                ns.ui.openTail();
+                ns.disableLog("ALL");
+                ns.clearLog();
+                const msSinceAug = () => Date.now() - ns.getResetInfo().lastAugReset;
+
+                const title = () =>
+                    `Gang Manager ${new Date().toLocaleTimeString()} ${ns.format.time(msSinceAug())} ago`;
+                while (true) {
+                    ns.ui.setTailTitle(title());
+                    ns.print("\n------\n\n");
+                    const assignments = await manageMembersMain(ns);
+                    const assignmentSummary = Object.entries(inverseIndexAssignments(assignments))
+                        .map(([ct, mems]) => `${ct}:${mems.length}`)
+                        .join(" | ");
+                    ns.print("INFO ", assignmentSummary);
+                    await ns.sleep(1_000); // One cycle
+                }
+            },
+        },
     },
 });
+
+function inverseIndexAssignments(assgn: Awaited<ReturnType<typeof manageMembersMain>>) {
+    type T = (typeof assgn)[string];
+    const membersOfCyc = (c: T) => Object.keys(assgn).filter((m) => assgn[m] === c);
+    const res: Partial<Record<T, string[]>> = {};
+    Array.from(new Set(Object.values(assgn))).map((cyc) => (res[cyc] = membersOfCyc(cyc)));
+    return res;
+}
 
 async function waitAndClose(ns: NS, ms: number) {
     await ns.sleep(ms);
@@ -117,20 +146,4 @@ export async function main(ns: NS) {
  */
 export function autocomplete(data: AutocompleteData, args: []) {
     return cli.autocomplete(data, args);
-}
-
-function getBestTaskFor(ns: NS, gain: Goal): GangTaskName {
-    if (gain === "train") {
-        return "Train Combat";
-    }
-
-    const members = ns.gang.getMemberNames().map((m) => ns.gang.getMemberInformation(m));
-    const gang = ns.gang.getGangInformation();
-    const tasks = ns.gang.getTaskNames().map((t) => ns.gang.getTaskStats(t));
-
-    const data = tasks.map((t) => ({
-        name: t.name as GangTaskName,
-        ...calcGains(ns, gang, members[0], t),
-    }));
-    return data.sort((a, b) => b[gain] - a[gain])[0].name;
 }

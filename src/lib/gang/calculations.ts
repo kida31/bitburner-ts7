@@ -1,4 +1,4 @@
-import { NS, GangGenInfo, GangMemberInfo, GangTaskStats } from "@ns";
+import { NS, GangGenInfo, GangMemberInfo, GangTaskStats, GangTaskName } from "@ns";
 
 function hasFormulas(ns: NS) {
     return ns.fileExists("Formulas.exe");
@@ -131,3 +131,27 @@ function calculateMoneyGain(
         territoryPenalty,
     );
 }
+export function getBestTaskFor(ns: NS, gain: Goal): GangTaskName {
+    if (gain === "train") {
+        return "Train Combat";
+    }
+
+    if (gain === "wantedLevel") {
+        return "Vigilante Justice";
+    }
+
+    const members = ns.gang.getMemberNames().map((m) => ns.gang.getMemberInformation(m));
+    const gang = ns.gang.getGangInformation();
+    const tasks = ns.gang.getTaskNames().map((t) => ns.gang.getTaskStats(t));
+
+    const data = tasks.map((t) => ({
+        name: t.name as GangTaskName,
+        ...calcGains(ns, gang, members[0], t),
+    }));
+    return data.sort((a, b) => b[gain] - a[gain])[0].name;
+}
+
+export type Goal = keyof ReturnType<typeof calcGains> | "train";
+export const TASK_GOALS: Goal[] = ["money", "reputation", "respect", "train"] as const;
+
+

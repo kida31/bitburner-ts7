@@ -5,6 +5,11 @@ import { calcGains } from "./calculations";
 
 export async function info(ns: NS) {
     ns.print("Foo");
+    const gangs = ns.gang.getAllGangInformation();
+    Object.entries(gangs).forEach(([gname, data]) => {
+        ns.tprint("INFO ", gname, " power=", data.power, " ", JSON.stringify(data));
+
+    });
     const members = ns.gang.getMemberNames().map((m) => ns.gang.getMemberInformation(m));
     const gang = ns.gang.getGangInformation();
     const tasks = ns.gang.getTaskNames().map((t) => ns.gang.getTaskStats(t));

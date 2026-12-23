@@ -60,24 +60,6 @@ export function buyStuffForGang(ns: NS) {
     ns.print("Purchased ", count, " items.");
 }
 
-export async function testAscension(ns: NS) {
-    const ascended = [];
-    for (const [idx, memberName] of ns.gang.getMemberNames().entries()) {
-        const isWorthAsc = isAscensionCandidate(ns, memberName, idx);
-
-        if (isWorthAsc) {
-            const b: boolean = (await ns.prompt(
-                `${JSON.stringify(ns.gang.getAscensionResult(memberName), undefined, 2)}\nAscend '${memberName}'?`,
-            )) as boolean;
-            if (b && ns.gang.ascendMember(memberName)) {
-                ns.print("Ascended ", memberName);
-                ascended.push(memberName);
-            }
-        }
-    }
-    return ascended;
-}
-
 export function assignTaskAll(ns: NS, task: GangTaskName) {
     for (const member of ns.gang.getMemberNames()) {
         ns.gang.setMemberTask(member, task);
@@ -100,3 +82,22 @@ function getAffordableFullPurchases(ns: NS) {
 
     return allEquipments.filter((e) => getFullSetCost(e) < budget).map((e) => e.name);
 }
+
+export async function testAscension(ns: NS) {
+    const ascended = [];
+    for (const [idx, memberName] of ns.gang.getMemberNames().entries()) {
+        const isWorthAsc = isAscensionCandidate(ns, memberName, idx);
+
+        if (isWorthAsc) {
+            const b: boolean = (await ns.prompt(
+                `${JSON.stringify(ns.gang.getAscensionResult(memberName), undefined, 2)}\nAscend '${memberName}'?`
+            )) as boolean;
+            if (b && ns.gang.ascendMember(memberName)) {
+                ns.print("Ascended ", memberName);
+                ascended.push(memberName);
+            }
+        }
+    }
+    return ascended;
+}
+

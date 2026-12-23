@@ -88,7 +88,17 @@ export function initPortStorage(ns: NS, store: StorageObject): boolean {
         return true;
     }
 }
-export function loadNamespace(namespace: string, create: boolean = true) {
+
+interface KVNamespce {
+    get<T>(ns: NS, key: string): T | undefined;
+    getOrDefault<T>(ns: NS, key: string, defaultValue: T): T;
+    getOrSet<T>(ns: NS, key: string, defaultValue: T): T;
+    set<T>(ns: NS, key: string, value: T): void;
+    remove(ns: NS, key: string): void;
+    all(ns: NS): Record<string, unknown>;
+}
+
+export function loadNamespace(namespace: string, create: boolean = true): KVNamespce {
     function _loadObj(ns: NS) {
         const obj = PortStorage.get<Record<string, unknown>>(ns, namespace);
         if (obj !== undefined) return obj;
@@ -119,8 +129,23 @@ export function loadNamespace(namespace: string, create: boolean = true) {
         _saveObj(ns, obj);
     }
 
-    function all<T>(ns: NS) {
+    function all(ns: NS) {
         return _loadObj(ns);
+    }
+
+    function getOrDefault<T>(ns: NS, key: string, defaultValue: T) {
+        const value = get<T>(ns, key);
+        return value !== undefined ? value : defaultValue;
+    }
+
+    function getOrSet<T>(ns: NS, key: string, defaultValue: T) {
+        const val = get<T>(ns, key);
+        if (val === undefined) {
+            set(ns, key, defaultValue);
+        }
+        if (defaultValue != get<T>(ns, key)) {
+        }
+        return defaultValue;
     }
 
     return {
@@ -128,5 +153,7 @@ export function loadNamespace(namespace: string, create: boolean = true) {
         set,
         remove,
         all,
+        getOrDefault,
+        getOrSet,
     };
 }
