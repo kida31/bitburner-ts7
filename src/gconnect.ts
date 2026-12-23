@@ -8,7 +8,7 @@ export async function main(ns: NS): Promise<void> {
 
     ns.tprint(`Connecting to ${target}`);
 
-    const path = findPathTo(ns, ns.getHostname(), target);
+    const path = findPathTo(ns, target, ns.getHostname());
 
     if (!path) {
         ns.tprint("No route found!");

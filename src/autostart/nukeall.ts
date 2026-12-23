@@ -71,6 +71,7 @@ function nukeAll(ns: NS) {
                 successes.nuke++;
             }
         }
+
     });
 
     return successes;

@@ -48,7 +48,7 @@ type PortWaitOptions = {
 
 const PORT_WAIT_OPTIONS_DEFAULT: Required<PortWaitOptions> = {
     timeoutMs: 3000,
-    pollIntervalMs: 0,
+    pollIntervalMs: 50,
     equality: (a, b) => JSON.stringify(a) === JSON.stringify(b),
     onNoChange: "return",
     onEmpty: "return",

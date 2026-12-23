@@ -2,9 +2,9 @@ import { NS } from "@ns";
 
 
 export function connectTo(ns: NS, hostname: string): boolean {
-    const path = findPathTo(ns, ns.getHostname(), hostname);
+    const path = findPathTo(ns, hostname, ns.singularity.getCurrentServer());
     if (!path) return false;
-
+    // Could try connecting to closest backdoor first, but theres no benefit.
     return path.slice(1).every(server => ns.singularity.connect(server));
 }
 
