@@ -2,9 +2,10 @@ import { NS } from "@ns";
 import { ProcessInfoExtended } from "./scripts/bg.gps";
 import { BG_PS } from "./lib/script-paths";
 import { singleInstance } from "./lib/magic";
-import { type ColumnDefinition } from "./lib/TSTable";
-import { DynamicTSTable } from "./lib/DynamicTSTable";
+import { type ColumnDefinition } from "./lib/components/TSTable";
+import { DynamicTSTable } from "./lib/components/DynamicTSTable";
 import React from "react";
+import { FlexTail } from "./lib/components/FitTail";
 
 function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     return [
@@ -72,20 +73,24 @@ export async function main(ns: NS): Promise<void> {
     const fetch = async () => ph.peek() as ProcessInfoExtended[];
 
     ns.ui.setTailTitle("pid=" + ns.pid);
-
+    const fontSize = Math.ceil(ns.ui.getStyles().fontSize * 0.8);
     ns.printRaw(
-        <DynamicTSTable
-            data={fetch}
-            columns={processColumns(ns)}
-            groupby={"hostname"}
-            refreshInterval={500}
-            rowActions={(row) => (
-                <>
-                    <TailButton ns={ns} pid={row.pid} />
-                    <KillButton ns={ns} pInfo={row} />
-                </>
-            )}
-        />,
+        <FlexTail ns={ns}>
+            <div style={{ fontSize, lineHeight: 1.2 }}>
+                <DynamicTSTable
+                    data={fetch}
+                    columns={processColumns(ns)}
+                    groupby={"hostname"}
+                    refreshInterval={500}
+                    rowActions={(row) => (
+                        <>
+                            <TailButton ns={ns} pid={row.pid} />
+                            <KillButton ns={ns} pInfo={row} />
+                        </>
+                    )}
+                />
+            </div>
+        </FlexTail>,
     );
 
     await ns.asleep(1e10);

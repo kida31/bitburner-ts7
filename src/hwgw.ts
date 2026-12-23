@@ -17,7 +17,7 @@ export async function main(ns: NS): Promise<void> {
 
     ns.print(plan.map((t) => JSON.stringify(t)).join("\n"));
     const maxTime = ns.getWeakenTime(target);
-    ns.print("Estimated time to finish: " + ns.format.time(maxTime));
+    ns.print("INFO Estimated time to finish: " + ns.format.time(maxTime));
 
     const pidSets = plan.map((p) =>
         execOnCluster(ns, p.script, {

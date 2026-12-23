@@ -121,8 +121,8 @@ function alignOf(column: { columnDef: { meta?: unknown } }): ColumnAlign | undef
     return (column.columnDef.meta as ColumnMeta | undefined)?.align;
 }
 
-const PAGE_SIZE_STEPS = [20, 40, 60, 80, 100, 150, 200];
-const DEFAULT_PAGE_SIZE = 40;
+const PAGE_SIZE_STEPS = [5, 10, 20, 40, 60, 80, 100, 150, 200];
+const DEFAULT_PAGE_SIZE = 10;
 
 export function pageSizesFor(rowCount: number): number[] {
     const max = Math.min(200, Math.max(DEFAULT_PAGE_SIZE, rowCount));

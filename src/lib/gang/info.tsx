@@ -1,5 +1,5 @@
 import { NS } from "@ns";
-import { TSTable } from "../TSTable";
+import { TSTable } from "../components/TSTable";
 import React from "react";
 import { calcGains } from "./calculations";
 

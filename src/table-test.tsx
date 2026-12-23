@@ -6,7 +6,7 @@ import {
     resolveColumns,
     TSTable,
     type ColumnDefinition,
-} from "./lib/TSTable";
+} from "./lib/components/TSTable";
 
 interface Row {
     id: number;
