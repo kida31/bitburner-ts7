@@ -2,7 +2,7 @@ import { NS, ScriptArg } from "@ns";
 import { getCluster } from "/lib/cluster";
 import { asTable } from "./lib/terminal/pretty";
 import { singleInstance } from "./lib/magic";
-import { OverviewData, OverviewExtension } from "./lib/terminal/overview-ext";
+import { OverviewExtraData, OverviewExtra } from "./lib/terminal/overview-ext";
 
 function toRam(ns: NS, ref: ScriptArg): number {
     if (typeof ref === "string") {
@@ -29,7 +29,7 @@ export async function main(ns: NS): Promise<void> {
     const fRam = (r: number) => ns.format.ram(r, 2);
 
     ns.atExit(() => {
-        OverviewExtension.remove(ns, "gfree");
+        OverviewExtra.remove(ns, "gfree");
     });
 
     function generateText() {
@@ -51,17 +51,13 @@ export async function main(ns: NS): Promise<void> {
             };
         });
 
-        OverviewExtension.set<OverviewData>(ns, "gfree", {
+        OverviewExtra.set<OverviewExtraData>(ns, "gfree", {
+            label: "RAM",
             rows: [
-                { label: "RAM\t............", value: "\n" },
-                { label: "> Total", value: ns.format.ram(cluster.ramMax) },
-                { label: "> Used%", value: ns.format.percent(totalUsedPc, 2) },
-                { label: "> available", value: ns.format.ram(cluster.ramAvailable) },
-                {
-                    label: "> home",
-                    value: ns.format.ram(ns.getServerMaxRam("home") - ns.getServerUsedRam("home")),
-                },
-                // { label: "Total RAM", value: ns.format.ram(cluster.ramMax), priority: 9.7 },
+                ["Total", ns.format.ram(cluster.ramMax)],
+                ["Used%", ns.format.percent(totalUsedPc, 2)],
+                ["available", ns.format.ram(cluster.ramAvailable)],
+                ["home", ns.format.ram(ns.getServerMaxRam("home") - ns.getServerUsedRam("home"))],
             ],
         });
 

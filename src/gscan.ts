@@ -5,7 +5,7 @@ import { HACK_SCRIPT, HWGW_SCRIPT } from "./lib/script-paths";
 import { isPrepared } from "./lib/victimprep";
 import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
-import { calcSimpleScore } from "./lib/hacking/targeting";
+import { calcScoreLevelWeighted, calcScoreWIP, calcSimpleScore } from "./lib/hacking/targeting";
 
 export async function main(ns: NS): Promise<void> {
     const data = ns.flags([
@@ -75,6 +75,8 @@ function GScanTable({
             showedServers
                 .map((hostname) => {
                     const srv = ns.getServer(hostname);
+                    const srvPreppedMock = {...srv};
+                    srvPreppedMock.hackDifficulty = srvPreppedMock.minDifficulty;
                     const minSec = ns.getServerMinSecurityLevel(hostname);
                     const curSec = ns.getServerSecurityLevel(hostname);
                     const isTargeted =
@@ -96,7 +98,9 @@ function GScanTable({
                         reqHack: srv.requiredHackingSkill ?? "-",
                         targeted: isTargeted ? "x" : "",
                         prepped: isPrepared(ns, hostname) ? "x" : "",
-                        score: calcSimpleScore(ns, hostname),
+                        score: calcSimpleScore(ns, srvPreppedMock),
+                        score2: calcScoreLevelWeighted(ns, srvPreppedMock),
+                        score3: calcScoreWIP(ns, 0.1, srvPreppedMock),
                     };
                     if (!showUnhackable) {
                         delete data.root;

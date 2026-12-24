@@ -1,106 +1,71 @@
-import { NS, Player, ProcessInfo, Server } from "@ns";
+import { NS, Player, ProcessInfo } from "@ns";
 import { psAll, scanAll } from "./globalutils";
 import { execOnCluster } from "./cluster";
 import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, execTransaction, planGW } from "./hacking/batch";
 import { GROW_SCRIPT, HACK_SCRIPT, WEAKEN_SCRIPT } from "./script-paths";
+import { assertIsTargetCandidate, growThreads, TargetCandidate } from "./hacking/targeting";
+import { assertTrue } from "./assertions";
 
 const SLEEP_INTERVAL = 500;
+const RETRY_DELAY = 1_000;
 
 function getPendingScripts(ns: NS, scriptName: string, target: string): ProcessInfo[] {
-    const servers = scanAll(ns);
-    const results = [];
-    for (const s of servers) {
-        results.push(...ns.ps(s));
-    }
-
-    return results.filter((r) => r.filename == scriptName && r.args[0] === target);
+    return psAll(ns).filter((r) => r.filename == scriptName && r.args[0] === target);
 }
 
-function getPendingWeakens(ns: NS, target: string): ProcessInfo[] {
-    return getPendingScripts(ns, WEAKEN_SCRIPT, target);
-}
-
-export function calcDesirabilityHeuristic(ns: NS, s: Server, p: Player): number {
-    const pHackLv = ns.getHackingLevel();
-    if (s.requiredHackingSkill === undefined || s.requiredHackingSkill > p.skills.hacking) {
-        return 0;
-    }
-
-    const weakenRam = ns.getScriptRam(WEAKEN_SCRIPT);
-    const weakenTime = ns.getWeakenTime(s.hostname);
-    ns.formulas.hacking.weakenTime(s, p);
-
-    return 0;
-    // if (s.)
-    //         .map(s => ns.getServer(s))
-    //         .filter(s => s.hostname !== "home" && !s.purchasedByPlayer)
-    //         .filter(s => (s.requiredHackingSkill ?? 0) < player.skills.hacking && s.hasAdminRights)
-    //         .filter(s => !isPrepared(ns, s.hostname))
-    //         .filter(s => {
-    //             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
-    //             const dSec = ns.getServerSecurityLevel(s.hostname) - ns.getServerMinSecurityLevel(s.hostname);
-    //             const tWeaken = dSec / 0.05;
-    //             if (tWeaken > tMax) {
-    //                 ns.tprint(`${s.hostname} > Skipped due to high weaken threads (thd=${tWeaken}) `)
-    //                 return false;
-    //             }
-
-    //             if (wt > MAX_WEAKEN_TIME_PATIENCE_MS) {
-    //                 ns.tprint(`${s.hostname} > Skipped due to long weaken time (t=${wt / 1000}s) `)
-    //                 return false;
-    //             } else {
-    //                 return true;
-    //             }
+function getPendingThreads(ns: NS, scriptName: string, target: string): number {
+    return getPendingScripts(ns, scriptName, target).reduce((total, p) => total + p.threads, 0);
 }
 
 /** Running full weaken until minimum is viable */
 export async function prepareSecurity(ns: NS, target: string): Promise<void> {
     const minLevel = ns.getServerMinSecurityLevel(target);
     while (ns.getServerSecurityLevel(target) > minLevel + 0.05) {
-        const isDeltaSec = ns.getServerSecurityLevel(target) - minLevel;
+        const dSecCurrent = ns.getServerSecurityLevel(target) - minLevel;
 
         // pending threads
-        const pWT = getPendingScripts(ns, WEAKEN_SCRIPT, target)
-            .map((p) => p.threads)
-            .reduce((total, val) => total + val, 0);
-        const pGT = getPendingScripts(ns, GROW_SCRIPT, target)
-            .map((p) => p.threads)
-            .reduce((total, val) => total + val, 0);
-        const pHT = getPendingScripts(ns, HACK_SCRIPT, target)
-            .map((p) => p.threads)
-            .reduce((total, val) => total + val, 0);
+        const wtPending = getPendingThreads(ns, WEAKEN_SCRIPT, target);
+        const gtPending = getPendingThreads(ns, GROW_SCRIPT, target);
+        const htPending = getPendingThreads(ns, HACK_SCRIPT, target);
 
-        const pendingDeltaSec = pWT * DSEC_WEAKEN - pGT * DSEC_GROW - pHT * DSEC_HACK;
-
-        const futureDeltaSec = isDeltaSec - pendingDeltaSec;
+        const dSecPending = wtPending * DSEC_WEAKEN - gtPending * DSEC_GROW - htPending * DSEC_HACK;
 
         ns.print(`${target}`);
-        ns.print(`> ${pWT} pending weaken processes against '${target}' (dSec=${pendingDeltaSec})`);
-        ns.print(`> Needed weaken value: ${isDeltaSec}`);
+        ns.print(
+            `> ${wtPending} pending weaken processes against '${target}' (dSec=${dSecPending})`,
+        );
+        ns.print(`> Needed weaken value: ${dSecCurrent}`);
 
-        if (pendingDeltaSec >= isDeltaSec && isDeltaSec > 0.05) {
+        if (dSecPending >= dSecCurrent || dSecCurrent < 0.05) {
+            // _will_ be at min security or neglible security
             await ns.sleep(ns.getWeakenTime(target) / 10);
-        } else {
-            const neededWeaken = isDeltaSec - pendingDeltaSec;
-            const neededThreads = Math.ceil(neededWeaken / 0.05);
-
-            ns.print(`Start weaken with thread=${neededThreads}`);
-            const runRes = execOnCluster(ns, WEAKEN_SCRIPT, {
-                threadOrOptions: neededThreads,
-                args: [target],
-                allowPartial: true,
-            });
-            if (runRes.length > 0) {
-                ns.print("Waiting weaken time s: ", ns.getWeakenTime(target) / 1000);
-                await ns.sleep(ns.getWeakenTime(target));
-            }
+            continue;
         }
 
-        await ns.sleep(SLEEP_INTERVAL);
+        const dSecNeeded = dSecCurrent - dSecPending;
+        const wtNeeded = Math.ceil(dSecNeeded / 0.05);
+
+        ns.print(`Deploy weaken thread=${wtNeeded} or best effort.`);
+        const response = execOnCluster(ns, WEAKEN_SCRIPT, {
+            threadOrOptions: wtNeeded,
+            args: [target],
+            allowPartial: true,
+        });
+
+        if (response.length === 0) {
+            // Server busy
+            await ns.sleep(RETRY_DELAY);
+            continue;
+        }
+
+        const wTime = ns.getWeakenTime(target);
+        ns.print("Waiting weaken time:", ns.format.time(wTime));
+        await ns.sleep(wTime);
     }
 
-    const msg = `${target} is on ideal security state ${ns.getServerSecurityLevel(target)}/${minLevel}`;
-    ns.print("SUCCESS ", msg);
+    ns.print(
+        `SUCCESS ${target} is on ideal security state ${ns.getServerSecurityLevel(target)}/${minLevel}`,
+    );
 }
 
 // Running full growth until max is not valid. Needs to combine with weaken
@@ -122,7 +87,7 @@ export function isPrepared(ns: NS, target: string): boolean {
     return isMinSec(ns, target) && isMaxGrowth(ns, target) && hackable;
 }
 
-export function getPrepHeuristic(ns: NS, target: string): number {
+export function calcPreppedHeuristic(ns: NS, target: string): number {
     const minSec = ns.getServerMinSecurityLevel(target);
     const curSec = ns.getServerSecurityLevel(target);
 
@@ -140,63 +105,105 @@ export function getPrepHeuristic(ns: NS, target: string): number {
 }
 
 // Full growth is not viable because security makes growth process longer. Only grow on min sec
-export async function prepareGrowth(ns: NS, target: string): Promise<void> {
-    const maxMoney = ns.getServerMaxMoney(target);
+export async function prepareGrowth(ns: NS, targetName: string): Promise<void> {
+    const maxMoney = ns.getServerMaxMoney(targetName);
+    assertIsTargetCandidate(ns.getServer(targetName));
 
-    while (ns.getServerMoneyAvailable(target) < maxMoney) {
-        ns.print("Preparing security pre-growth");
-        await prepareSecurity(ns, target);
-
-        const currentMoney = Math.max(ns.getServerMoneyAvailable(target), 0.05 * maxMoney);
-        const neededThreadsTotal = Math.ceil(ns.growthAnalyze(target, maxMoney / currentMoney));
-
-        if (neededThreadsTotal > 10_000) {
-            ns.tprint(`WARNING Unexpectedly high number of threads needed: ${neededThreadsTotal}`);
+    while (ns.getServerMoneyAvailable(targetName) < maxMoney) {
+        try {
+            await waitTimeout(ns, () => isMinSec(ns, targetName), 30 * 1000);
+        } catch (e) {
+            ns.print("ERROR Server did not get to minimum security in time:\n" + e);
         }
 
-        const processes = getPendingScripts(ns, GROW_SCRIPT, target);
-        const pendingGrowThreads = processes
-            .map((p) => p.threads)
-            .reduce((total, val) => total + val, 0);
+        const server = ns.getServer(targetName);
+        assertIsTargetCandidate(server);
+        const tGrTotal = calcRequiredGrowthThreads(ns, server);
 
-        ns.print(`${target}`);
+        if (tGrTotal > 10_000) {
+            ns.tprint(
+                `WARNING Unexpectedly high number of threads needed: ${tGrTotal} for '${targetName}'`,
+            );
+        }
+
+        const tGrPending = getPendingThreads(ns, GROW_SCRIPT, targetName);
+
         ns.print(
-            `> ${processes.length} pending grow processes on '${target}' (threads=${pendingGrowThreads})`,
+            `INFO ${targetName}\n` +
+                `> Pending grow processes on '${targetName}' (threads=${tGrPending})\n` +
+                `> Needed grow threads value: ${tGrTotal}`,
         );
-        ns.print(`> Needed grow threads value: ${neededThreadsTotal}`);
 
-        if (pendingGrowThreads >= neededThreadsTotal) {
-            await ns.sleep(ns.getGrowTime(target) / 10);
-        } else {
-            let todoGrowThreads = neededThreadsTotal - pendingGrowThreads;
-
-            ns.print(`Start grow with thread=${todoGrowThreads}`);
-            while (todoGrowThreads > 0) {
-                const plan = planGW(ns, target);
-                const pids = await execTransaction(ns, plan);
-                ns.print(plan.map((p) => JSON.stringify(p)).join("\n"));
-                // const runRes = execOnCluster(ns, GROW_SCRIPT, { threadOrOptions: todoGrowThreads, args: [target], allowPartial: true });
-                if (pids.length === 0) {
-                    ns.print("Busy servers possibly");
-                    await ns.sleep(ns.getGrowTime(target) / 10);
-                    break;
-                }
-                const newGrowT = plan.find((p) => p.script === GROW_SCRIPT)?.threads ?? 0;
-                if (!newGrowT) {
-                    ns.tprint("ERROR");
-                } else {
-                    ns.print("+t=", newGrowT);
-                    todoGrowThreads -= newGrowT;
-                }
-            }
-            ns.print("Waiting grow time s: ", ns.getGrowTime(target) / 1000);
-            await ns.sleep(ns.getGrowTime(target));
+        if (tGrPending >= tGrTotal) {
+            // Already have enough 'grow's waiting to finish
+            ns.print("Waiting for grow threads to finish.");
+            const delay = Math.max(ns.getGrowTime(targetName) / 10, SLEEP_INTERVAL); // Wait arbitrary time
+            await ns.sleep(delay);
+            continue;
         }
 
-        ns.print("Waiting...");
-        await ns.sleep(SLEEP_INTERVAL);
+        const tGrNeeded = tGrTotal - tGrPending;
+
+        ns.print(`Start grow with thread=${tGrNeeded}`);
+        const success = await tryDispatchGWs(tGrNeeded, ns, targetName);
+
+        if (!success) {
+            // Retry in a bit
+            await ns.sleep(RETRY_DELAY);
+            continue;
+        }
+
+        // New grow started. Wait at least that time.
+        ns.print(`Waiting grow time: `, ns.format.time(ns.getGrowTime(targetName)));
+        await ns.sleep(ns.getGrowTime(targetName));
     }
 
-    const msg = `${target} is on ideal growth state ${ns.getServerMoneyAvailable(target)}/${maxMoney}`;
-    ns.print("SUCCESS ", msg);
+    ns.print(
+        `SUCCESS '${targetName}' is on max growth ${ns.format.money(ns.getServerMoneyAvailable(targetName))}/${ns.format.money(maxMoney)}`,
+    );
+}
+
+/**  Tries to dispatch enough GW batches.
+ * Returns whether sufficient batches have been deployed. */
+async function tryDispatchGWs(tGrNeeded: number, ns: NS, target: string): Promise<boolean> {
+    while (tGrNeeded > 0) {
+        const plan = planGW(ns, target);
+        const pids = await execTransaction(ns, plan);
+
+        ns.print(plan.map((p) => JSON.stringify(p)).join("\n"));
+
+        if (pids.length === 0) {
+            return false; // Failed to dispatch all
+        }
+
+        const tNew = plan.find((p) => p.script === GROW_SCRIPT)?.threads ?? 0;
+
+        assertTrue(tNew > 0, "Expected grow threads to have started, received none or 0");
+
+        ns.print(`tGrow +${tNew}`);
+        tGrNeeded -= tNew;
+    }
+    return true;
+}
+
+async function waitTimeout(ns: NS, predicate: () => boolean, timeoutMs: number): Promise<void> {
+    const start = performance.now();
+    const msSince = () => performance.now() - start;
+    while (msSince() < timeoutMs) {
+        if (predicate()) {
+            return;
+        }
+        await ns.sleep(50);
+    }
+    throw Error("Timed out.");
+}
+
+export function calcRequiredGrowthThreads(
+    ns: NS,
+    server: TargetCandidate,
+    player?: Player,
+): number {
+    const resolvedPlayer = player ?? ns.getPlayer();
+    const threads = growThreads(ns, server, resolvedPlayer, server.moneyMax);
+    return Math.ceil(threads);
 }

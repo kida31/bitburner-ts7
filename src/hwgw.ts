@@ -1,7 +1,7 @@
 import { AutocompleteData, NS } from "@ns";
 import { planBatch } from "./lib/hacking/batch";
 import { execOnCluster } from "./lib/cluster";
-import { getPrepHeuristic, isPrepared } from "./lib/victimprep";
+import { calcPreppedHeuristic, isPrepared } from "./lib/victimprep";
 import { DotEnv } from "./lib/dotenv";
 
 export async function main(ns: NS): Promise<void> {
@@ -45,7 +45,7 @@ async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
             return true;
         }
 
-        const score = getPrepHeuristic(ns, target);
+        const score = calcPreppedHeuristic(ns, target);
         ns.print(`INFO target not fully prepped. (score=${score}`);
         if (score > 0.95) {
             return true;

@@ -5,7 +5,7 @@ import { singleInstance } from "./lib/magic";
 import { type ColumnDefinition } from "./lib/components/TSTable";
 import { DynamicTSTable } from "./lib/components/DynamicTSTable";
 import React from "react";
-import { FlexTail } from "./lib/components/FitTail";
+import { FlexTail } from "./lib/components/FlexTail";
 
 function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     return [
@@ -112,6 +112,7 @@ function KillButton({
     const onClick: T = async (event) => {
         if (event.shiftKey) {
             ns.kill(pInfo.pid);
+            return;
         }
 
         const userConfirmed = await ns.prompt(

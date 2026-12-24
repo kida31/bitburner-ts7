@@ -1,30 +1,31 @@
+/**
+ * Helpers for targeting logic. Most functions use "server" over hostname to allow mocking and player data. e.g. pretend a server is fully prepped
+ */
 import { NS, Player, Server } from "@ns";
 
 // Money per security * time
-export function calcSimpleScore(ns: NS, hostname: string): number {
-    const server = ns.getServer(hostname);
-    const player = ns.getPlayer();
+export function calcSimpleScore(ns: NS, server: Server, player?: Player): number {
+    const player_ = player ?? ns.getPlayer();
 
     if (server.moneyMax === undefined || server.minDifficulty === undefined) return 0;
 
     const maxMoney = server.moneyMax;
     const minSecurity = server.minDifficulty;
-    const hackTimeMs = hackTime(ns, server, player);
+    const hackTimeMs = hackTime(ns, server, player_);
 
     return maxMoney / (minSecurity * hackTimeMs);
 }
 
-export function calcScoreLevelWeighted(ns: NS, hostname: string): number {
-    const server = ns.getServer(hostname);
-    const player = ns.getPlayer();
+export function calcScoreLevelWeighted(ns: NS, server: Server, player?: Player): number {
+    const player_ = player ?? ns.getPlayer();
 
     if (server.requiredHackingSkill === undefined) return 0;
 
     const rLvl = server.requiredHackingSkill * 2;
-    const pLvl = player.skills.hacking;
+    const pLvl = player_.skills.hacking;
 
     const weight = clamp(remap(pLvl, rLvl, rLvl * 2, 0.5, 1.0), 0, 1);
-    return calcSimpleScore(ns, hostname) * weight;
+    return calcSimpleScore(ns, server) * weight;
 }
 
 function hackPercent(ns: NS, server: Server, player: Player) {
@@ -34,9 +35,14 @@ function hackPercent(ns: NS, server: Server, player: Player) {
     return ns.hackAnalyze(server.hostname);
 }
 
-export function calcScoreWIP(ns: NS, s: number, hostname: string, cores: number = 1) {
-    const server = ns.getServer(hostname);
-    const player = ns.getPlayer();
+export function calcScoreWIP(
+    ns: NS,
+    s: number,
+    server: Server,
+    cores: number = 1,
+    player?: Player,
+) {
+    const player_ = player ?? ns.getPlayer();
     /*
     H = round(s/hackPercent)
     G = ceil(1.01·growThreads(k, M, M(1−s), M))
@@ -46,13 +52,13 @@ export function calcScoreWIP(ns: NS, s: number, hostname: string, cores: number 
     RAM-seconds R = t_h·(1.7H + 1.75·3.2·G + 1.75·4·W). 
     */
 
-    const p = hackPercent(ns, server, player);
+    const p = hackPercent(ns, server, player_);
     const maxMoney = server.moneyMax as number;
-    const c = hackChance(ns, server, player);
-    const t_h = hackTime(ns, server, player);
+    const c = hackChance(ns, server, player_);
+    const t_h = hackTime(ns, server, player_);
 
     const H = Math.round(s / p);
-    const G = Math.ceil(1.01 * growThreads(ns, server, player, maxMoney));
+    const G = Math.ceil(1.01 * growThreads(ns, server, player_, maxMoney));
     const W1 = Math.ceil((1.02 * 0.002 * H) / weakenEffect(ns, 1, cores));
     const W2 = Math.ceil((1.02 * 0.004 * G) / weakenEffect(ns, 1, cores));
     const E = c * s * maxMoney;
@@ -70,11 +76,11 @@ export function clamp(value: number, lower: number, upper: number): number {
 
 const isFormulasUnlocked = (ns: NS) => ns.fileExists("Formulas.exe");
 
-function growThreads(ns: NS, server: Server, player: Player, targetMoney: number) {
+export function growThreads(ns: NS, server: Server, player: Player, targetMoney: number) {
     if (isFormulasUnlocked(ns)) {
         return ns.formulas.hacking.growThreads(server, player, targetMoney);
     } else {
-        const multi = targetMoney / server.moneyAvailable!;
+        const multi = targetMoney / Math.max(server.moneyAvailable!, 0.01 * targetMoney);
         return ns.growthAnalyze(server.hostname, multi);
     }
 }
@@ -108,16 +114,37 @@ const growTime = (ns: NS, server: Server, player: Player) => 3.2 * hackTime(ns, 
 export const SCORE_1_LABEL = "score_m/st" as const;
 export const SCORE_2_LABEL = "score_wm/st" as const;
 
-export function additionalTargetData(ns: NS, hostname: string) {
-    const server = ns.getServer(hostname);
-    const player = ns.getPlayer();
+export function additionalTargetData(ns: NS, server: Server, player?: Player) {
+    const player__ = player ?? ns.getPlayer();
     return {
         requiredHackLevel: server.requiredHackingSkill,
-        hackChance: hackChance(ns, server, player),
-        hackTime: hackTime(ns, server, player),
-        weakenTime: weakenTime(ns, server, player),
+        hackChance: hackChance(ns, server, player__),
+        hackTime: hackTime(ns, server, player__),
+        weakenTime: weakenTime(ns, server, player__),
         "money%": (server.moneyAvailable ?? 0) / (server.moneyMax ?? 1),
-        [SCORE_1_LABEL]: calcSimpleScore(ns, hostname),
-        [SCORE_2_LABEL]: calcScoreLevelWeighted(ns, hostname),
+        [SCORE_1_LABEL]: calcSimpleScore(ns, server),
+        [SCORE_2_LABEL]: calcScoreLevelWeighted(ns, server),
     };
+}
+
+export type Override<T, U extends Partial<T>> = Omit<T, keyof U> & U;
+
+export type TargetCandidate = Override<
+    Server,
+    { purchasedByPlayer: false; hasAdminRights: true; moneyAvailable: number; moneyMax: number }
+>;
+
+export function assertIsTargetCandidate(server: Server): asserts server is TargetCandidate {
+    if (
+        server.moneyAvailable === undefined ||
+        server.moneyMax === undefined ||
+        server.purchasedByPlayer === true ||
+        server.hasAdminRights === false
+    ) {
+        throw new Error("Server is not targetable");
+    }
+}
+export function calcWeakenCost(ns: NS, s: Server, p: Player): number {
+    // TODO
+    throw Error("Not implemented");
 }

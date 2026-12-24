@@ -1,64 +1,90 @@
-import { NS } from "@ns";
+import { NS, ProcessInfo } from "@ns";
 import { execOnCluster, getCluster } from "./lib/cluster";
 import { SHARE_SCRIPT } from "./lib/script-paths";
+import { psAll } from "./lib/globalutils";
+import { singleInstance } from "./lib/magic";
+import { OverviewExtraData, OverviewExtra } from "./lib/terminal/overview-ext";
 
-const GB_RESERVED = 1024 / 2;
-const GB_RESERVED_F = 0.1;
-const RAM_PREFERRED_F = 0.01;
+const RAM_PREFERRED_F = 0.05;
 
 export async function main(ns: NS): Promise<void> {
     ns.disableLog("ALL");
+    ns.clearLog();
+    await singleInstance(ns, "force", { ignoreArgs: true });
 
-    const tracked: { threads: number; ttl: number }[] = [];
+    ns.atExit(() => OverviewExtra.remove(ns, "share"));
 
     const baseCost = ns.getScriptRam(SHARE_SCRIPT);
     if (baseCost < 1) {
         throw Error("wtf u do");
     }
 
+    const title = (() => {
+        let i: number = 0;
+
+        function get() {
+            const tPending = getPendingThreads(ns);
+            const ramPending = tPending * baseCost;
+            const ramMax = getCluster(ns).ramMax;
+            i++;
+            i %= 4;
+            return (
+                `AutoShare` +
+                ` x${ns.format.percent(ns.getSharePower(), 2)}` +
+                ` t=${tPending} (${ns.format.percent(ramPending / ramMax, 1)}) ` +
+                `${".".repeat(i)}`
+            );
+        }
+        return { get };
+    })();
+
     while (true) {
-        ns.print("Checking for available ram...");
         const cluster = getCluster(ns);
 
-        const ramPreferred = Math.ceil(cluster.ramMax * RAM_PREFERRED_F);
-        const doNotTouchRam = Math.max(cluster.ramMax * GB_RESERVED_F, GB_RESERVED);
+        const threadsPlanned = (() => {
+            const threadsIntended = (cluster.ramMax * RAM_PREFERRED_F) / baseCost;
+            const threadsRunning = getPendingThreads(ns);
+            return Math.max(0, Math.floor(threadsIntended - threadsRunning));
+        })();
 
-        let sharableRam = 0;
-        if (doNotTouchRam < cluster.ramAvailable) {
-            if (cluster.ramAvailable < GB_RESERVED) {
-                // pass
-            } else {
-                sharableRam = ramPreferred;
-                // assert
-                if (ramPreferred > cluster.ramAvailable)
-                    throw Error("Unexpected. PreferredRAM > available");
-            }
-        } else {
-            sharableRam = Math.max(0, cluster.ramAvailable - doNotTouchRam);
+        if (threadsPlanned > 0) {
+            trySendScripts(threadsPlanned, ns);
         }
 
-        const threads = Math.floor(sharableRam / baseCost);
+        await ns.sleep(1_000);
 
-        if (threads > 1) {
-            // ns.print("Running t=", threads, " share threads.")
-            const pids = execOnCluster(ns, SHARE_SCRIPT, { threadOrOptions: threads });
-            if (pids.length > 0) {
-                tracked.push({
-                    threads: threads,
-                    ttl: 10,
-                });
-            }
-        } else {
-            ns.print("Busy bees.");
-        }
-
-        await ns.sleep(2_000);
-        tracked.forEach((obj) => (obj.ttl -= 1));
-        while (tracked[0] && tracked[0].ttl < 1) {
-            tracked.shift();
-        }
-        const utilizedThreads = tracked.reduce((total, obj) => total + obj.threads, 0);
-        const text = `share.js - Sharing t=${utilizedThreads}=${ns.format.ram(utilizedThreads * baseCost)} power=${ns.getSharePower().toFixed(2)}`;
-        ns.ui.setTailTitle(text);
+        ns.ui.setTailTitle(title.get());
+        OverviewExtra.set<OverviewExtraData>(ns, "share", {
+            rows: [["Share Mult.", ns.format.percent(ns.getSharePower(), 2)]],
+        });
     }
+}
+
+function trySendScripts(threadsPlanned: number, ns: NS) {
+    const pids = execOnCluster(ns, SHARE_SCRIPT, {
+        threadOrOptions: threadsPlanned,
+        allowPartial: true,
+    });
+
+    if (pids.length === 0) {
+        return;
+    }
+    const psa = psAll(ns);
+    const mappedProcesses = pids.map((pid) => {
+        const prcs = psa.find((p) => p.pid === pid);
+        if (!prcs) {
+            throw Error("Could not find deployed share process. Orphaned? pid=" + pid);
+        }
+        return prcs;
+    });
+    const tCurrent = mappedProcesses.reduce((total, p) => total + p.threads, 0);
+    ns.print(`SUCCESS Started ${tCurrent} share threads.`);
+}
+
+function getPendingScripts(ns: NS): ProcessInfo[] {
+    return psAll(ns).filter((r) => r.filename == SHARE_SCRIPT);
+}
+
+function getPendingThreads(ns: NS): number {
+    return getPendingScripts(ns).reduce((total, p) => total + p.threads, 0);
 }

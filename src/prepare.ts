@@ -3,8 +3,8 @@ import { prepareGrowth, prepareSecurity } from "./lib/victimprep";
 import { singleInstance } from "./lib/magic";
 
 export async function main(ns: NS): Promise<void> {
-  await singleInstance(ns, "force");
   ns.disableLog("ALL");
+  await singleInstance(ns, "force");
   const target = ns.args[0] as string ?? ns.getHostname();
   
   ns.tprint("Starting preparation for ", target);
@@ -17,6 +17,7 @@ export async function main(ns: NS): Promise<void> {
   await prepareSecurity(ns, target);
 
   ns.tprint("INFO ", target, " is at min security and max growth");
+  ns.ui.closeTail();
 }
 
 /**

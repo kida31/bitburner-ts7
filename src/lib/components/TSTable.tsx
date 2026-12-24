@@ -279,7 +279,8 @@ export function TSTable<T>(props: TSTableProps<T>) {
     const pageSizeOptions = pageSizes.includes(pagination.pageSize)
         ? pageSizes
         : [...pageSizes, pagination.pageSize].sort((a, b) => a - b);
-
+    const stripe = (i: number) => (i % 2 ? "rgba(128, 128, 128, 0.05)" : undefined);
+const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
     return (
         <>
             {enableFiltering && (
@@ -293,11 +294,11 @@ export function TSTable<T>(props: TSTableProps<T>) {
                     />
                 </div>
             )}
-            <table>
+            <table style={{borderCollapse: "collapse"}}>
                 <thead>
                     {table.getHeaderGroups().map((group) => (
                         <tr key={group.id}>
-                            {group.headers.map((header) => {
+                            {group.headers.map((header, i) => {
                                 const canSort = header.column.getCanSort();
                                 return (
                                     <th
@@ -308,8 +309,10 @@ export function TSTable<T>(props: TSTableProps<T>) {
                                                 : undefined
                                         }
                                         style={{
+                                            ...CELL_STYLE,
                                             cursor: canSort ? "pointer" : undefined,
                                             textAlign: alignOf(header.column),
+                                            backgroundColor: stripe(i),
                                         }}
                                     >
                                         {flexRender(
@@ -333,7 +336,7 @@ export function TSTable<T>(props: TSTableProps<T>) {
                             key={row.id}
                             style={row.getIsGrouped() ? { fontWeight: "bold" } : undefined}
                         >
-                            {row.getVisibleCells().map((cell) => {
+                            {row.getVisibleCells().map((cell, i) => {
                                 if (cell.getIsGrouped()) {
                                     const label =
                                         (cell.column.columnDef.meta as ColumnMeta | undefined)
@@ -341,7 +344,11 @@ export function TSTable<T>(props: TSTableProps<T>) {
                                     return (
                                         <td
                                             key={cell.id}
-                                            style={{ textAlign: alignOf(cell.column) }}
+                                            style={{
+                                                ...CELL_STYLE,
+                                                textAlign: alignOf(cell.column),
+                                                backgroundColor: stripe(i),
+                                            }}
                                         >
                                             <span
                                                 onClick={row.getToggleExpandedHandler()}
@@ -363,7 +370,11 @@ export function TSTable<T>(props: TSTableProps<T>) {
                                 return (
                                     <td
                                         key={cell.id}
-                                        style={{ textAlign: alignOf(cell.column) }}
+                                        style={{
+                                            ...CELL_STYLE,
+                                            textAlign: alignOf(cell.column),
+                                            backgroundColor: stripe(i),
+                                        }}
                                     >
                                         {cell.getIsPlaceholder()
                                             ? null
@@ -406,10 +417,7 @@ export function TSTable<T>(props: TSTableProps<T>) {
                         ))}
                     </select>
                 </label>
-                <button
-                    onClick={() => table.previousPage()}
-                    disabled={!table.getCanPreviousPage()}
-                >
+                <button onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()}>
                     Prev
                 </button>
                 <span>

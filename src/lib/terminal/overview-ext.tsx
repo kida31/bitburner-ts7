@@ -1,26 +1,14 @@
 import { NS } from "@ns";
 import { loadNamespace } from "../portstorage";
 
-export type OverviewData = {
+export type OverviewExtraData = {
+    label?: string;
     priority?: number;
     color?: React.CSSProperties["color"];
-    rows: OverviewRow[];
+    rows: [string, string][];
 };
 
-export type OverviewRow = {
-    label: string;
-    value: string;
-    color?: React.CSSProperties["color"];
-    priority?: number;
-} & {
-    label: string;
-    value: string;
-    labelColor?: React.CSSProperties["color"];
-    valueColor?: React.CSSProperties["color"];
-    priority?: number;
-};
-
-export const OverviewExtension = loadNamespace("overview");
+export const OverviewExtra = loadNamespace("overview");
 
 export function updateOverviewHud(ns: NS) {
     const rows = getRows(ns);
@@ -28,31 +16,36 @@ export function updateOverviewHud(ns: NS) {
 }
 
 function getRows(ns: NS): HUDRow[] {
-    const data = OverviewExtension.all(ns) as Record<string, OverviewData>;
-    const rows = data
-        ? Object.entries(data).flatMap(([key, data]) =>
-              data.rows.map((r) => ({ ...r, key, priority: r.priority ?? data.priority ?? 0 })),
-          )
-        : [];
+    const data = OverviewExtra.all(ns) as Record<string, OverviewExtraData>;
+    const blocks = Object.values(data).sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
-    const sortedRows = rows.sort((a, b) => {
-        if (a.priority == b.priority) {
-            return a.key.localeCompare(b.key);
-        } else {
-            return b.priority - a.priority;
+    const rows: HUDRow[] = [];
+
+    const maxLenLabel = Math.max(...blocks.flatMap((b) => b.rows).map((r) => r[0].length));
+    const maxLenValue = Math.max(...blocks.flatMap((b) => b.rows).map((r) => r[1].length));
+    const LABEL_PAD_RIGHT = 4;
+    const labelPadRight = (label: string) => label + ".".repeat(maxLenLabel - label.length + LABEL_PAD_RIGHT);
+    const valuePadRight = (label: string) => label + ".".repeat(maxLenValue - label.length);
+
+    for (const b of blocks) {
+        if (rows.length !== 0) rows.push({ label: "\n  " });
+        if (b.label !== undefined) {
+            rows.push({ label: labelPadRight(`${b.label} `), labelColor: b.color, value: valuePadRight("") });
         }
-    });
 
-    return sortedRows.map((r) => ({
-        ...r,
-        colorLabel: r.labelColor ?? r.color,
-        valueLabel: r.valueColor ?? r.color,
-    }));
+        for (const row of b.rows) {
+            let [label, value] = row;
+            if (b.label) label = "> " + label;
+            rows.push({ label, value, labelColor: b.color, valueColor: b.color });
+        }
+    }
+
+    return rows;
 }
 
 type HUDRow = {
     label: string;
-    value: string;
+    value?: string;
     labelColor?: React.CSSProperties["color"];
     valueColor?: React.CSSProperties["color"];
 };
@@ -75,7 +68,7 @@ function setHudHook(rows: HUDRow[]) {
         }
 
         const value = doc.createElement("div");
-        value.innerText = row.value;
+        value.innerText = row.value ?? "\n";
         if (row.valueColor) {
             value.style.color = row.valueColor;
             // value.style.fontWeight = "bold";
