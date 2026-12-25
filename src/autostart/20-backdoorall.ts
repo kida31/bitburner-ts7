@@ -20,6 +20,7 @@ export async function main(ns: NS): Promise<void> {
 async function backdoorAll(ns: NS) {
     const servers = Array.from(scanAll(ns)).map(ns.getServer).filter(needAndCanBackdoor);
     if (servers.length === 0) return false;
+    ns.enableLog("singularity.installBackdoor");
 
     const newBackdoors = [];
     for (const { hostname } of servers) {
@@ -27,6 +28,9 @@ async function backdoorAll(ns: NS) {
         if (!res) {
             ns.tprint("Failed to connect to ", hostname);
         }
+
+        ns.print("Setup backdoor@", hostname);
+        ns.run("scripts/connect.js", 1, "home", 100);
         await ns.singularity.installBackdoor();
 
         if (ns.getServer(hostname).backdoorInstalled) {

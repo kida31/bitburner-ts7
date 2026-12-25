@@ -9,9 +9,9 @@ export type CloudUpgradeOption = {
 };
 
 const DEFAULT_CLOUD_SERVER_NAME = "cld";
-const DEFAULT_RAM_FOR_PURCHASE = 16;
+const DEFAULT_RAM_FOR_PURCHASE = 32;
 
-export function renameAll(ns: NS, baseName: string) {
+function renameAll(ns: NS, baseName: string) {
     let i: number = 0;
     ns.cloud.getServerNames().forEach((n) => {
         for (; i < 100; i++) {
@@ -22,7 +22,7 @@ export function renameAll(ns: NS, baseName: string) {
     });
 }
 
-export function calcOptions(ns: NS): CloudUpgradeOption[] {
+function calcOptions(ns: NS): CloudUpgradeOption[] {
     const ownedServers = ns.cloud.getServerNames().map((name) => ns.getServer(name));
 
     const options: CloudUpgradeOption[] = ownedServers.map((server) => {

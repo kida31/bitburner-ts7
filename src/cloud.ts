@@ -1,5 +1,5 @@
 import { AutocompleteData, NS } from "@ns";
-import { autoPurchase, estimatePurchase } from "./lib/cloud-servers";
+import { autoPurchase, estimatePurchase } from "./lib/infra/cloud-servers";
 import { createCLI } from "./lib/terminal/cli";
 
 const cli = createCLI({
