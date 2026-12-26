@@ -38,7 +38,7 @@ const cli = createCLI({
     },
     autocomplete(data, args) {
         const keyList: string[] = Cheese.getValue<string[]>(CHEESE_ENV_KEYS) ?? [];
-        const options = [["get", "set"], keyList];
+        const options = [["get", "set", "unset"], keyList];
         const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
         return options[argIndex] ?? [];
     },
