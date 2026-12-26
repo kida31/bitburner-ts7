@@ -1,91 +1,133 @@
 import { NS } from "@ns";
 import sha256 from "js-sha256";
-import { loadNamespace } from "./portstorage";
+import { loadNamespace } from "./portstorage"; // this already incures cost for ns.self().server;
 
-export const nscache = (ns: NS) => new NSCache(ns);
+/** Configure whitelist of functions and cache-hits here */
+const RULES = {
+    getScriptRam: {
+        key: (ns, [script, host]) => {
+            const currentHost = ns.self().server;
+            if (host !== undefined && host !== currentHost) return undefined;
+            // shortcut: hashes only the entry file, imported-file changes can leave RAM stale; revisit if scripts use unbundled imports.
+            return calcHash(JSON.stringify([currentHost, script, ns.read(script)]));
+        },
+    },
+    getServerMaxMoney: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getServerMinSecurityLevel: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getServerBaseSecurityLevel: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getServerRequiredHackingLevel: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getServerNumPortsRequired: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getServerGrowth: { key: (ns, [host]) => host ?? currentHost(ns) },
+    getFavorToDonate: {},
+} satisfies { [K in NSFunctionName]?: CacheRule<K> };
+
+type NSFunctionName = {
+    [K in keyof NS]: NS[K] extends (...args: any[]) => any ? K : never;
+}[keyof NS];
+
+type CacheRule<K extends NSFunctionName> = {
+    /** Return undefined to bypass the cache for this call. Defaults to hashing the arguments. */
+    key?: (ns: NS, args: Parameters<NS[K]>) => string | undefined;
+};
+
+let thisHost: string | undefined;
+
+function currentHost(ns: NS): string {
+    return (thisHost ??= ns.self().server);
+}
+
+type AllowedFunction = keyof typeof RULES;
+export type CachedNS = Pick<NS, AllowedFunction>;
 
 const CacheStorage = loadNamespace("nscache");
+/** Peculiar: ESBundle creates one set for each script that imports this.
+ * So this is not a shared set between imports, but per script. */
+const paidFunctions: Set<AllowedFunction> = new Set();
 
-const functionWhiteList = ["getScriptRam"] as const satisfies (keyof NS)[];
-type AllowedFunction = (typeof functionWhiteList)[number];
-
-/** A wrapper around ns to fetch (if possible) cached values
- * instead of using the original function and incurring RAM cost.
- * Cachable functions are whitelisted explicitely.
- * RAM cost is added dynamically on the first non-cached call. or cache miss.
- * Each whitelisted function may implement its cache validation
- * (e.g. hashing something to find out whether it needs recalculating).
- */
-export class NSCache implements Partial<NS> {
-    private ns: NS;
-    private functionSet: Set<unknown>;
-
-    constructor(ns: NS) {
-        this.ns = ns;
-        this.functionSet = new Set();
+export const nscache = (ns: NS): CachedNS => {
+    const cached = {} as CachedNS;
+    for (const name of Object.keys(RULES) as AllowedFunction[]) {
+        Object.assign(cached, bind(ns, name));
     }
+    return cached;
+};
 
-    private set(functionName: AllowedFunction, key: string, value: unknown) {
-        const funcCache = CacheStorage.getOrDefault<Record<string, unknown>>(
-            this.ns,
-            functionName,
-            {},
-        );
-        funcCache[key] = value;
-        CacheStorage.set(this.ns, functionName, funcCache);
-    }
+function bind<K extends AllowedFunction>(ns: NS, name: K): Pick<NS, K> {
+    const rule = RULES[name] as CacheRule<K>;
+    const fn = (...args: Parameters<NS[K]>) => {
+        const key = rule.key ? rule.key(ns, args) : defaultKey(args);
+        return getOrCall(ns, name, args, key);
+    };
+    return { [name]: fn } as unknown as Pick<NS, K>;
+}
 
-    private get(functionName: AllowedFunction, key: string) {
-        const funcCache = CacheStorage.getOrDefault<Record<string, unknown>>(
-            this.ns,
-            functionName,
-            {},
-        );
-        return funcCache[key];
-    }
-
-    getScriptRam(...args: any[]): number {
-        return this.getOrCall("getScriptRam", ...args) as number;
-    }
-
-    private addRam(functionName: string) {
-        if (this.functionSet.has(functionName)) return;
-
-        this.ns.tprint("Added RAM cost for ", functionName);
-
-        const value = this.ns.getFunctionRamCost(functionName);
-        this.ns.ramOverride(this.ns.ramOverride() + value);
-        this.functionSet.add(functionName);
-    }
-
-    /** */
-    private getOrCall(functionName: AllowedFunction, ...args: any[]): unknown {
-        // get cached value, or add ram and call.
-
-        // hardcoded exmaple
-        if (functionName === "getScriptRam") {
-            // in this case, the value is assumed to be static for this file
-            const thisHashFunc = (script: string, host?: string) =>
-                calcHash(host + this.ns.read(script));
-            // @ts-expect-error
-            const thisHash = thisHashFunc(...args);
-            this.ns.tprint(thisHash);
-            const cachedValue = this.get(functionName, thisHash);
-
-            if (cachedValue) {
-                this.ns.tprint("using cached value");
-                return cachedValue;
-            }
-
-            this.addRam(functionName);
-            // @ts-expect-error
-            const result = this.ns[functionName](...args);
-            this.set(functionName, thisHash, result);
-            return result;
+function getOrCall<K extends AllowedFunction>(
+    ns: NS,
+    name: K,
+    args: Parameters<NS[K]>,
+    key: string | undefined,
+): ReturnType<NS[K]> {
+    ns.tprint("[nscache] call", name, args, "key=", key); // debugprint
+    if (key !== undefined) {
+        const cached = readCache(ns, name, key);
+        if (cached !== undefined) {
+            ns.tprint("[nscache] hit", name, key); // debugprint
+            return cached as ReturnType<NS[K]>;
         }
-
-        throw Error("not implemented");
+        ns.tprint("[nscache] miss", name, key); // debugprint
+    } else {
+        ns.tprint("[nscache] no key, bypass cache", name); // debugprint
     }
+
+    addRam(ns, name);
+    ns.tprint("[nscache] calling ns." + name, args); // debugprint
+    const result = callNS(ns, name, args);
+    if (key !== undefined) {
+        writeCache(ns, name, key, result);
+        ns.tprint("[nscache] stored", name, key, result); // debugprint
+    }
+    return result;
+}
+
+function callNS<K extends NSFunctionName>(
+    ns: NS,
+    name: K,
+    args: Parameters<NS[K]>,
+): ReturnType<NS[K]> {
+    const fn = ns[name] as (...args: Parameters<NS[K]>) => ReturnType<NS[K]>;
+    return fn.apply(ns, args);
+}
+
+function readCache(ns: NS, name: AllowedFunction, key: string): unknown {
+    const entries = CacheStorage.getOrDefault<Record<string, unknown>>(ns, name, {});
+    return entries[key];
+}
+
+function writeCache(ns: NS, name: AllowedFunction, key: string, value: unknown) {
+    const entries = CacheStorage.getOrDefault<Record<string, unknown>>(ns, name, {});
+    entries[key] = value;
+    CacheStorage.set(ns, name, entries);
+}
+
+function addRam(ns: NS, name: AllowedFunction) {
+    if (paidFunctions.has(name)) {
+        ns.tprint("[nscache] RAM already paid", name); // debugprint
+        return;
+    }
+
+    const before = ns.ramOverride();
+    const cost = ns.getFunctionRamCost(name);
+    const after = ns.ramOverride(before + cost);
+    if (after + 1e-9 < before + cost) {
+        throw Error(`Could not reserve ${cost} GB RAM for ${name}`);
+    }
+    ns.tprint("[nscache] added RAM", cost, name); // debugprint
+    paidFunctions.add(name);
+}
+
+function defaultKey(args: unknown[]): string {
+    // shortcut: JSON keying treats undefined/null alike and cannot encode BigInt or circular args.
+    return calcHash(JSON.stringify(args));
 }
 
 function calcHash(inputStr: string): string {
@@ -93,25 +135,8 @@ function calcHash(inputStr: string): string {
 }
 
 export async function main(ns: NS): Promise<void> {
-    ns.tprint(nscache(ns)["getScriptRam"]("foo.js")); // Calling it like this skips the ramcost.
+    ns.tprint(nscache(ns)["getScriptRam"]("foo.js"));
 
-    // e.g. this script currently costs zero additional RAM (only 1.6gb base cost + portstorage cost of 0.05)
-    // but can be called and returns the ram cost of foo.js fine
-
-    // RAM cost is only added on first time this function is called;
+    // This script costs the base RAM plus portstorage; getScriptRam RAM is added only on a cache miss.
     ns.tprint("This script costed=", ns.ramOverride());
-    /* Logs:
-    [home /]> run lib/nscache.js 
-    Running script with 1 thread, pid 5156 and args: [].
-    lib/nscache.js: a08b1239f8a5f427e2b38e1f56200c511c022e298b280484e39909db6feff2ef
-    lib/nscache.js: Added RAM cost for getScriptRam
-    lib/nscache.js: 1.7
-    lib/nscache.js: This script costed=1.75
-    [home /]> run lib/nscache.js 
-    Running script with 1 thread, pid 5157 and args: [].
-    lib/nscache.js: a08b1239f8a5f427e2b38e1f56200c511c022e298b280484e39909db6feff2ef
-    lib/nscache.js: using cached value
-    lib/nscache.js: 1.7
-    lib/nscache.js: This script costed=1.65
-    */
 }
