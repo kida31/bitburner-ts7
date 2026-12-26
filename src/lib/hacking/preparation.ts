@@ -148,9 +148,9 @@ export async function prepareGrowth(ns: NS, targetName: string): Promise<void> {
             continue;
         }
 
-        // New grow started. Wait at least that time.
+        // New grow started. Wait at least that time. Grow is delayed to weaken, so wait weaken time.
         ns.print(`Waiting grow time: `, ns.format.time(ns.getGrowTime(targetName)));
-        await ns.sleep(ns.getGrowTime(targetName));
+        await ns.sleep(ns.getWeakenTime(targetName));
     }
 
     ns.print(

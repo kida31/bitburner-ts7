@@ -53,9 +53,11 @@ export async function main(ns: NS): Promise<void> {
 }
 
 async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
-    const MAX_RETRY = 10;
+    const waitTime = ns.getWeakenTime(target); // arbitrary
+    const intervalMs = 200;
+    const retries = Math.ceil(waitTime / intervalMs);
 
-    for (let attmpt = 0; attmpt < MAX_RETRY; attmpt++) {
+    for (let attmpt = 0; attmpt < retries; attmpt++) {
         if (isPrepared(ns.getServer(target))) {
             return true;
         }
@@ -67,7 +69,7 @@ async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
         // }
         hiccups[target] ??= 0;
         hiccups[target]++;
-        await ns.sleep(200);
+        await ns.sleep(intervalMs);
     }
 
     return false;
