@@ -1,11 +1,21 @@
 import { NS } from "@ns";
-import { ProcessInfoExtended } from "./scripts/bg.gps";
-import { BG_PS } from "./lib/script-paths";
+import { ProcessInfoPlus, psAll } from "./lib/globalutils";
 import { singleInstance } from "./lib/magic";
 import { type ColumnDefinition } from "./lib/components/TSTable";
 import { DynamicTSTable } from "./lib/components/DynamicTSTable";
 import React from "react";
 import { FlexTail } from "./lib/components/FlexTail";
+
+type ProcessInfoExtended = ReturnType<typeof hydratePs>;
+
+function hydratePs(ns: NS, pi: ProcessInfoPlus) {
+    return {
+        ...pi,
+        income: ns.getScriptIncome(pi.filename, pi.hostname, ...pi.args),
+        ram: ns.getScriptRam(pi.filename, pi.hostname) * pi.threads,
+        expGain: ns.getScriptExpGain(pi.filename, pi.hostname, ...pi.args),
+    };
+}
 
 function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     return [
@@ -56,21 +66,9 @@ export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force", { ignoreArgs: true, verbose: true });
     ns.clearLog();
     ns.ui.openTail();
+    ns.atExit(() => ns.ui.closeTail(ns.pid));
 
-    const pid = ns.run(BG_PS);
-    ns.atExit(() => {
-        // Cleanup child and own window
-        ns.kill(pid);
-        ns.ui.closeTail(ns.pid);
-    });
-
-    if (!pid) {
-        ns.tprint("ERROR Could not start background script. Maybe check your RAM");
-        ns.exit();
-    }
-
-    const ph = ns.port.getHandle(pid);
-    const fetch = async () => ph.peek() as ProcessInfoExtended[];
+    const fetchProcesses = async () => psAll(ns).map(pi => hydratePs(ns, pi));
 
     ns.ui.setTailTitle("pid=" + ns.pid);
     const fontSize = Math.ceil(ns.ui.getStyles().fontSize * 0.8);
@@ -78,7 +76,7 @@ export async function main(ns: NS): Promise<void> {
         <FlexTail ns={ns}>
             <div style={{ fontSize, lineHeight: 1.2 }}>
                 <DynamicTSTable
-                    data={fetch}
+                    data={fetchProcesses}
                     columns={processColumns(ns)}
                     groupby={"hostname"}
                     refreshInterval={500}
