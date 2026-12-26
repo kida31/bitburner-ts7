@@ -1,24 +1,76 @@
 import { AutocompleteData, NS } from "@ns";
-import { main as runHwgw } from "./hwgw";
 import { singleInstance } from "./lib/magic";
+
+import { isPrepared } from "./lib/hacking/targeting";
 import { DotEnv } from "./lib/dotenv";
+import { hwgw } from "./lib/hacking/hwgw";
 
 // test file for misc function calls
+let hiccups: Record<string, number> = {};
+
 export async function main(ns: NS): Promise<void> {
-    ns.disableLog("ALL");
     await singleInstance(ns, "force");
-    ns.print("Hello World");
+    ns.disableLog("ALL");
+    ns.clearLog();
+
+    const target = ns.args[0] as string;
+    let batchCount = 0;
+
     while (true) {
-        const minDelay = DotEnv.get<number>(ns, "minDelay") ?? 200;
+        const minDelay = DotEnv.getOrSet<number>(ns, "minDelay", 200);
+        const hackFraction = DotEnv.getOrSet<number>(ns, "hackFraction", 0.02);
+        const loopInterval = Math.ceil(1.1 * 3 * minDelay);
+
         if (typeof minDelay !== "number") {
             throw Error("minDelay is not a number");
         }
-        const INTERVAL_MS = Math.ceil(1.1 * 3 * minDelay);
-        ns.print("Starting hwgw.");
-        ns.ui.setTailTitle(`loop hwgw ${ns.args} minDelay=${minDelay}`);
-        await runHwgw(ns);
-        await ns.sleep(INTERVAL_MS);
+
+        const updateTitle = () => {
+            const wTimeInfo = `s/w=${ns.format.number(ns.getWeakenTime(target) / 1000, 0)}`;
+            ns.ui.setTailTitle(
+                `HWGW [${ns.args}] f=${ns.format.percent(hackFraction, 2)} dt=${minDelay}(+${loopInterval}) ${wTimeInfo} #${batchCount}(-${hiccups[target] ?? 0})`,
+            );
+        };
+
+        const isReady = await tryWaitForServer(ns, target);
+        if (!isReady) {
+            ns.print(`WARNING Not prepped in time. Aborting...`);
+            return;
+        }
+
+        const results = hwgw(ns, target, hackFraction);
+        if (results.length === 0) {
+            ns.print("Not enough resources");
+            await ns.sleep(5_000);
+        } else {
+            batchCount++;
+            ns.clearLog();
+        }
+
+        updateTitle();
+        await ns.sleep(loopInterval);
     }
+}
+
+async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
+    const MAX_RETRY = 10;
+
+    for (let attmpt = 0; attmpt < MAX_RETRY; attmpt++) {
+        if (isPrepared(ns.getServer(target))) {
+            return true;
+        }
+
+        // const score = calcPreppedHeuristic(ns, target);
+        // ns.print(`INFO target not fully prepped. (score=${score}`);
+        // if (score > 0.95) {
+        //     return true;
+        // }
+        hiccups[target] ??= 0;
+        hiccups[target]++;
+        await ns.sleep(200);
+    }
+
+    return false;
 }
 
 /**

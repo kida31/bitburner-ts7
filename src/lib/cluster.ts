@@ -1,4 +1,4 @@
-import { NS, ScriptArg, Server } from "@ns";
+import { NS, RunOptions, ScriptArg, Server } from "@ns";
 import { scanAll } from "./globalutils";
 
 type ServerRamInfo = {
@@ -74,17 +74,38 @@ export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
 
 // --- Validation helpers ---
 
-function resolveThreadCount(
+// Overload #1
+function resolveThreadOrOptions(
     script: string,
-    threadOrOptions: ClusterRunOptions["threadOrOptions"],
-): number {
-    const threads =
-        typeof threadOrOptions === "number" ? threadOrOptions : (threadOrOptions?.threads ?? 1);
+    threads: number,
+): { threads: number; options?: never };
+
+// Overload #2
+function resolveThreadOrOptions(
+    script: string,
+    threadOrOptions: RunOptions | undefined,
+): { threads: number; options: Omit<RunOptions, "threads"> | undefined };
+
+// Overload #3
+function resolveThreadOrOptions(
+    script: string,
+    threadOrOptions: number | RunOptions | undefined,
+): { threads: number; options?: Omit<RunOptions, "threads"> };
+
+function resolveThreadOrOptions(
+    script: string,
+    threadOrOptions: number | RunOptions | undefined,
+): { threads: number; options?: Omit<RunOptions, "threads"> } {
+    const { threads = 1, ...options } =
+        typeof threadOrOptions === "number"
+            ? { threads: threadOrOptions }
+            : (threadOrOptions ?? {});
 
     if (!Number.isInteger(threads) || threads < 1) {
         throw Error(`[cluster:bad-threads] invalid thread count ${threads} for '${script}'`);
     }
-    return threads;
+
+    return Object.keys(options).length === 0 ? { threads } : { threads, options };
 }
 
 function assertScriptExistsOnHome(ns: NS, script: string): void {
@@ -155,18 +176,28 @@ function ensureScriptOnHost(ns: NS, script: string, hostname: string): void {
  * Single-host exec with centralized error handling. Caller is expected to have
  * already verified RAM availability; we only translate ns.exec's failure modes.
  */
-function execThreadsOnHost(
-    ns: NS,
-    script: string,
-    hostname: string,
-    threads: number,
-    workloadRam: number,
-    freeRam: number,
-    args: ScriptArg[],
-): number {
+function execThreadsOnHost({
+    ns,
+    script,
+    hostname,
+    threads,
+    workloadRam,
+    freeRam,
+    args,
+    options,
+}: {
+    ns: NS;
+    script: string;
+    hostname: string;
+    threads: number;
+    workloadRam: number;
+    freeRam: number;
+    args: ScriptArg[];
+    options: Omit<RunOptions, "threads"> | undefined;
+}): number {
     let pid: number;
     try {
-        pid = ns.exec(script, hostname, threads, ...args);
+        pid = ns.exec(script, hostname, { ...options, threads }, ...args);
     } catch (e) {
         throw Error(
             `[cluster:exec-threw] '${script}' x${threads} on ${hostname}: ` +
@@ -191,15 +222,27 @@ function putHomeLast(a: ServerRamInfo, b: ServerRamInfo) {
 
 // --- Distribution loop ---
 
-function distributeAcrossCluster(
-    ns: NS,
-    script: string,
-    totalThreads: number,
-    scriptRamBase: number,
-    workloadRam: number,
-    args: ScriptArg[],
-    allowPartial: boolean,
-): number[] {
+function distributeAcrossCluster({
+    ns,
+    script,
+    totalThreads,
+    scriptRamBase,
+    workloadRam,
+    args,
+    allowPartial,
+    log = false,
+    options,
+}: {
+    ns: NS;
+    script: string;
+    totalThreads: number;
+    scriptRamBase: number;
+    workloadRam: number;
+    args: ScriptArg[];
+    allowPartial: boolean;
+    log?: boolean;
+    options: Omit<RunOptions, "threads"> | undefined;
+}) {
     const pids: number[] = [];
     let threadsTodo = totalThreads;
 
@@ -234,22 +277,26 @@ function distributeAcrossCluster(
         ensureScriptOnHost(ns, script, destination.hostname);
 
         const thisWorkload = scriptRamBase * thisThreads;
-        ns.print(
-            `Running '${script}' (${thisWorkload}GB) on ${destination.hostname} ` +
-                `(${destination.ramUsed}/${destination.ramMax}GB) x${thisThreads} ` +
-                `args:${JSON.stringify(args)}`,
-        );
+        if (log) {
+            ns.print(
+                `Running '${script}' (${thisWorkload}GB) on ${destination.hostname} ` +
+                    `(${destination.ramUsed}/${destination.ramMax}GB) x${thisThreads} ` +
+                    `args:${JSON.stringify(args)}`,
+            );
+        }
 
-        const pid = execThreadsOnHost(
+        const pid = execThreadsOnHost({
             ns,
             script,
-            destination.hostname,
-            thisThreads,
-            thisWorkload,
-            destination.ramAvailable,
+            hostname: destination.hostname,
+            threads: thisThreads,
+            workloadRam: thisWorkload,
+            freeRam: destination.ramAvailable,
             args,
-        );
+            options,
+        });
         pids.push(pid);
+
         threadsTodo -= thisThreads;
     }
 
@@ -258,12 +305,15 @@ function distributeAcrossCluster(
 
 // --- Public entry point ---
 
+/** Executes script with options on the cluster.
+ * Returns resulting process ids
+ * */
 export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = {}): number[] {
-    const { threadOrOptions = 1, args = [], allowPartial = false } = opts;
+    const { threadOrOptions, args = [], allowPartial = false } = opts;
     ns.disableLog("ALL");
 
     assertScriptExistsOnHome(ns, script);
-    const threads = resolveThreadCount(script, threadOrOptions);
+    const { threads, options } = resolveThreadOrOptions(script, threadOrOptions);
     const scriptRamBase = getScriptRamBase(ns, script);
     const workloadRam = scriptRamBase * threads;
 
@@ -278,13 +328,14 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
         return [];
     }
 
-    return distributeAcrossCluster(
+    return distributeAcrossCluster({
         ns,
         script,
-        threads,
+        totalThreads: threads,
         scriptRamBase,
         workloadRam,
         args,
         allowPartial,
-    );
+        options,
+    });
 }

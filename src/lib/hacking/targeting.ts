@@ -28,6 +28,43 @@ export function calcScoreLevelWeighted(ns: NS, server: Server, player?: Player):
     return calcSimpleScore(ns, server) * weight;
 }
 
+export function calcMPFperSecond(ns: NS, server: Server, player?: Player) {
+    if (player === undefined) player = ns.getPlayer();
+
+    let money = server.moneyMax!;
+    let probHack = hackChance(ns, server, player);
+    let time = hackTime(ns, server, player);
+    let fraction = hackPercent(ns, server, player);
+
+    return (money * probHack * fraction) / time;
+}
+
+export function calcScoreEndGame(ns: NS, server: Server, player: Player) {
+    let money = server.moneyMax!;
+    let probHack = hackChance(ns, server, player);
+    return probHack * money;
+}
+
+export function calcExpEndGame(ns: NS, server: Server, player: Player) {
+    const expPerThread = isFormulasUnlocked(ns)
+        ? ns.formulas.hacking.hackExp(server, player)
+        : calculateHackingExpGain(server, player);
+    const hTime = hackTime(ns, server, player);
+    return expPerThread / hTime * 100; // scoring easier to read
+}
+
+/** Hack EXP Per thread */
+function calculateHackingExpGain(server: Server, player: Player): number {
+    const baseDifficulty = server.baseDifficulty;
+    if (!baseDifficulty) return 0;
+    const baseExpGain = 3;
+    const diffFactor = 0.3;
+    let expGain = baseExpGain;
+    expGain += baseDifficulty * diffFactor;
+    return expGain * player.mults.hacking_exp; // omitted: bitnode multiplier
+}
+
+// Calculate hack percent for one thread. (Ex: 0.25 would steal 25% of the server's current value.)
 function hackPercent(ns: NS, server: Server, player: Player) {
     if (isFormulasUnlocked(ns)) {
         return ns.formulas.hacking.hackPercent(server, player);
@@ -134,17 +171,76 @@ export type TargetCandidate = Override<
     { purchasedByPlayer: false; hasAdminRights: true; moneyAvailable: number; moneyMax: number }
 >;
 
-export function assertIsTargetCandidate(server: Server): asserts server is TargetCandidate {
-    if (
-        server.moneyAvailable === undefined ||
-        server.moneyMax === undefined ||
-        server.purchasedByPlayer === true ||
-        server.hasAdminRights === false
-    ) {
-        throw new Error("Server is not targetable");
-    }
+export function isTargetCandidate(
+    server: Pick<
+        Server,
+        | "moneyAvailable"
+        | "moneyMax"
+        | "purchasedByPlayer"
+        | "requiredHackingSkill"
+        | "hasAdminRights"
+    >,
+    player: { skills: { hacking: Player["skills"]["hacking"] } },
+): boolean {
+    return (
+        server.moneyAvailable !== undefined &&
+        server.moneyMax !== undefined &&
+        server.moneyMax > 0 &&
+        !server.purchasedByPlayer &&
+        (server.requiredHackingSkill ?? 0) <= player.skills.hacking &&
+        server.hasAdminRights
+    );
 }
+
 export function calcWeakenCost(ns: NS, s: Server, p: Player): number {
     // TODO
     throw Error("Not implemented");
+}
+
+/** @deprecated Use isPrepared(server) instead. */
+export function isPrepared(ns: NS, target: string): boolean;
+export function isPrepared(server: Server): boolean;
+export function isPrepared(nsOrServer: NS | Server, target?: string): boolean {
+    if (target !== undefined) {
+        return isPreparedLegacy(nsOrServer as NS, target);
+    }
+
+    return isPreparedNew(nsOrServer as Server);
+}
+
+function isPreparedLegacy(ns: NS, target: string): boolean {
+    const hackable =
+        ns.hasRootAccess(target) && ns.getServerRequiredHackingLevel(target) < ns.getHackingLevel();
+    const server = ns.getServer(target);
+    return isMinSec(server) && isMaxGrowth(server) && hackable;
+}
+
+function isPreparedNew(
+    server: Parameters<typeof isMinSec>[0] & Parameters<typeof isMaxGrowth>[0],
+): boolean {
+    return isMinSec(server) && isMaxGrowth(server);
+}
+
+export function isMaxGrowth(server: Pick<Server, "moneyMax" | "moneyAvailable">): boolean {
+    if (server.moneyMax === undefined) {
+        throw Error(`'server.moneyMax is undefined`);
+    }
+    if (server.moneyAvailable === undefined) {
+        throw Error(`'server.moneyAvailable is undefined`);
+    }
+    const mMax = server.moneyMax;
+    const mAvailable = server.moneyAvailable;
+    return mMax > 10 /* any number */ && mAvailable > mMax * 0.99; /* good enough */
+}
+
+export function isMinSec(server: Pick<Server, "minDifficulty" | "hackDifficulty">): boolean {
+    if (server.hackDifficulty === undefined) {
+        throw Error(`'server.hackDifficulty is undefined`);
+    }
+    if (server.minDifficulty === undefined) {
+        throw Error(`'server.minDifficulty is undefined`);
+    }
+    const minSec = server.minDifficulty;
+    const isSec = server.hackDifficulty;
+    return isSec < minSec + 0.05; /* good enough */
 }

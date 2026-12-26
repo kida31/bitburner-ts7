@@ -53,6 +53,7 @@ export async function main(ns: NS): Promise<void> {
 
         OverviewExtra.set<OverviewExtraData>(ns, "gfree", {
             label: "RAM",
+            priority:5,
             rows: [
                 ["Total", ns.format.ram(cluster.ramMax)],
                 ["Used%", ns.format.percent(totalUsedPc, 2)],

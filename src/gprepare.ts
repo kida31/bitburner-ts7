@@ -1,6 +1,6 @@
 import { NS } from "@ns";
 import { scanAll } from "./lib/globalutils";
-import { isPrepared } from "./lib/victimprep";
+import { isPrepared, isTargetCandidate } from "./lib/hacking/targeting";
 import { getCluster } from "./lib/cluster";
 import { PREPARE_SCRIPT, WEAKEN_SCRIPT } from "./lib/script-paths";
 
@@ -17,7 +17,7 @@ export async function main(ns: NS): Promise<void> {
     Array.from(scanAll(ns))
         .map((s) => ns.getServer(s))
         .filter((s) => s.hostname !== "home" && !s.purchasedByPlayer)
-        .filter((s) => (s.requiredHackingSkill ?? 0) < player.skills.hacking && s.hasAdminRights)
+        .filter((s) => isTargetCandidate(s, player))
         .filter((s) => !isPrepared(ns, s.hostname))
         .filter((s) => {
             const wt = Math.ceil(ns.getWeakenTime(s.hostname));

@@ -4,8 +4,9 @@ import { SHARE_SCRIPT } from "./lib/script-paths";
 import { psAll } from "./lib/globalutils";
 import { singleInstance } from "./lib/magic";
 import { OverviewExtraData, OverviewExtra } from "./lib/terminal/overview-ext";
+import { DotEnv } from "./lib/dotenv";
 
-const RAM_PREFERRED_F = 0.05;
+const DEFAULT_SHARED_RAM_F = 0.05;
 
 export async function main(ns: NS): Promise<void> {
     ns.disableLog("ALL");
@@ -40,9 +41,9 @@ export async function main(ns: NS): Promise<void> {
 
     while (true) {
         const cluster = getCluster(ns);
-
+        const ramFraction = DotEnv.getOrSet<number>(ns, "sharedRam", DEFAULT_SHARED_RAM_F);
         const threadsPlanned = (() => {
-            const threadsIntended = (cluster.ramMax * RAM_PREFERRED_F) / baseCost;
+            const threadsIntended = (cluster.ramMax * ramFraction) / baseCost;
             const threadsRunning = getPendingThreads(ns);
             return Math.max(0, Math.floor(threadsIntended - threadsRunning));
         })();

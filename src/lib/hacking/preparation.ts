@@ -1,10 +1,10 @@
 import { NS, Player, ProcessInfo } from "@ns";
-import { psAll, scanAll } from "./globalutils";
-import { execOnCluster } from "./cluster";
-import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, execTransaction, planGW } from "./hacking/batch";
-import { GROW_SCRIPT, HACK_SCRIPT, WEAKEN_SCRIPT } from "./script-paths";
-import { assertIsTargetCandidate, growThreads, TargetCandidate } from "./hacking/targeting";
-import { assertTrue } from "./assertions";
+import { psAll } from "../globalutils";
+import { execOnCluster } from "../cluster";
+import { DSEC_GROW, DSEC_HACK, DSEC_WEAKEN, execTransaction, planGW } from "./batch";
+import { GROW_SCRIPT, HACK_SCRIPT, WEAKEN_SCRIPT } from "../script-paths";
+import { growThreads, isMinSec, isTargetCandidate, TargetCandidate } from "./targeting";
+import { assertTrue } from "../assertions";
 
 const SLEEP_INTERVAL = 500;
 const RETRY_DELAY = 1_000;
@@ -68,25 +68,6 @@ export async function prepareSecurity(ns: NS, target: string): Promise<void> {
     );
 }
 
-// Running full growth until max is not valid. Needs to combine with weaken
-
-export function isMinSec(ns: NS, target: string): boolean {
-    const minSec = ns.getServerMinSecurityLevel(target);
-    const isSec = ns.getServerSecurityLevel(target);
-    return isSec < minSec + 0.05;
-}
-
-export function isMaxGrowth(ns: NS, target: string): boolean {
-    const mMax = ns.getServerMaxMoney(target);
-    return mMax > 10 && ns.getServerMoneyAvailable(target) > mMax * 0.99;
-}
-
-export function isPrepared(ns: NS, target: string): boolean {
-    const hackable =
-        ns.hasRootAccess(target) && ns.getServerRequiredHackingLevel(target) < ns.getHackingLevel();
-    return isMinSec(ns, target) && isMaxGrowth(ns, target) && hackable;
-}
-
 export function calcPreppedHeuristic(ns: NS, target: string): number {
     const minSec = ns.getServerMinSecurityLevel(target);
     const curSec = ns.getServerSecurityLevel(target);
@@ -107,18 +88,32 @@ export function calcPreppedHeuristic(ns: NS, target: string): number {
 // Full growth is not viable because security makes growth process longer. Only grow on min sec
 export async function prepareGrowth(ns: NS, targetName: string): Promise<void> {
     const maxMoney = ns.getServerMaxMoney(targetName);
-    assertIsTargetCandidate(ns.getServer(targetName));
+    if (
+        !isTargetCandidate(ns.getServer(targetName), { skills: { hacking: ns.getHackingLevel() } })
+    ) {
+        throw Error(`${targetName} is not a target candidate`);
+    }
 
     while (ns.getServerMoneyAvailable(targetName) < maxMoney) {
         try {
-            await waitTimeout(ns, () => isMinSec(ns, targetName), 30 * 1000);
+            await waitTimeout(
+                ns,
+                () =>
+                    isMinSec({
+                        minDifficulty: ns.getServerMinSecurityLevel(targetName),
+                        hackDifficulty: ns.getServerSecurityLevel(targetName),
+                    }),
+                30 * 1000,
+            );
         } catch (e) {
             ns.print("ERROR Server did not get to minimum security in time:\n" + e);
         }
 
         const server = ns.getServer(targetName);
-        assertIsTargetCandidate(server);
-        const tGrTotal = calcRequiredGrowthThreads(ns, server);
+        if (!isTargetCandidate(server, { skills: { hacking: ns.getHackingLevel() } })) {
+            throw Error(`Cannot target ${server.hostname}`);
+        };
+        const tGrTotal = calcRequiredGrowthThreads(ns, server as TargetCandidate);
 
         if (tGrTotal > 10_000) {
             ns.tprint(
@@ -168,8 +163,7 @@ export async function prepareGrowth(ns: NS, targetName: string): Promise<void> {
 async function tryDispatchGWs(tGrNeeded: number, ns: NS, target: string): Promise<boolean> {
     while (tGrNeeded > 0) {
         const plan = planGW(ns, target);
-        const pids = await execTransaction(ns, plan);
-
+        const pids = execTransaction(ns, plan).flat();
         ns.print(plan.map((p) => JSON.stringify(p)).join("\n"));
 
         if (pids.length === 0) {

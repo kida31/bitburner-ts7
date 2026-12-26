@@ -1,5 +1,5 @@
 import { AutocompleteData, NS } from "@ns";
-import { prepareGrowth, prepareSecurity } from "./lib/victimprep";
+import { prepareGrowth, prepareSecurity } from "./lib/hacking/preparation";
 import { singleInstance } from "./lib/magic";
 
 export async function main(ns: NS): Promise<void> {

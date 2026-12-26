@@ -1,12 +1,14 @@
-import { NS, ScriptArg } from "@ns";
+import { NS, RunOptions, ScriptArg } from "@ns";
 import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
 import { DotEnv } from "../dotenv";
 import { execOnCluster } from "../cluster";
+import { assertTrue } from "../assertions";
 
 type RunInfo = {
     script: string;
     args: ScriptArg[];
     threads: number;
+    options?: RunOptions; // includes thread count
 };
 
 export const DSEC_WEAKEN = 0.05;
@@ -19,7 +21,7 @@ const MAX_THREADS_HACK = 10_000;
 const CONFIG_KEY_MIN_DELAY = "minDelay";
 const DEFAULT_MIN_DELAY = 200; // used when nothing in config
 
-export function planBatch(
+export function planHWGW(
     ns: NS,
     target: string,
     hackFraction: number = DEFAULT_HACK_FRACTION,
@@ -78,7 +80,12 @@ export function planBatch(
     // Order should not matter with delays. Ordered manual delay start should sort themselves
     return [
         // revert to w1, w2, h, g if it fails for delay=0
-        { script: HACK_SCRIPT, args: [target, delayH], threads: tHack },
+        {
+            script: HACK_SCRIPT,
+            args: [target, delayH],
+            threads: tHack,
+            options: { temporary: true, threads: tHack },
+        },
         { script: WEAKEN_SCRIPT, args: [target, delayW1], threads: tWeaken1 },
         { script: GROW_SCRIPT, args: [target, delayG], threads: tGrow },
         { script: WEAKEN_SCRIPT, args: [target, delayW2], threads: tWeaken2 },
@@ -98,12 +105,6 @@ function assertPositiveNotZero(val: any, msg: string = "") {
 function assert(b: boolean, msg: string) {
     if (!b) {
         throw Error(msg);
-    }
-}
-
-function assertwarn(b: boolean, msg: string, ns: NS) {
-    if (!b) {
-        ns.tprint("WARN ", msg);
     }
 }
 
@@ -155,7 +156,10 @@ export function planGW(
 
     assert(floatGt(delayG, 0), `grow delay greater 0: ${delayG}`);
     assert(floatEq(delayW, minDelayMs), `weaken delay greater than expected min: ${delayW}`);
-    assert(floatEq(wTime + minDelayMs - minDelayMs, wTime), "mindelay wrong operation. Expected arithmetic equality.");
+    assert(
+        floatEq(wTime + minDelayMs - minDelayMs, wTime),
+        "mindelay wrong operation. Expected arithmetic equality.",
+    );
 
     runs.push({ script: GROW_SCRIPT, args: [target, delayG], threads: tGrow });
     runs.push({ script: WEAKEN_SCRIPT, args: [target, delayW], threads: tWeaken });
@@ -171,23 +175,42 @@ export const floatGtEq = (big: number, smallish: number): boolean => !floatLt(sm
 export const floatLtEq = (small: number, bigish: number): boolean => !floatGt(bigish, small);
 
 /** Run all or cancel pending ones if some failed */
-export async function execTransaction(ns: NS, plan: RunInfo[]) {
-    const pidSets = plan.map((p) =>
+export function execTransaction(ns: NS, plan: RunInfo[]) {
+    assertValidPlan(plan);
+
+    const results = plan.map((p) =>
         execOnCluster(ns, p.script, {
-            threadOrOptions: p.threads,
+            threadOrOptions: p.options ?? p.threads,
             args: p.args,
         }),
     );
 
-    const pids = pidSets.flatMap((s) => s);
-    if (pids.some((p) => p === 0) || pidSets.some((s) => s.length === 0)) {
-        const pending = pids.filter((p) => p !== 0);
-        ns.print(
-            `Some failed to start. Cancelling pending (${pending.length})... (waiting ${1000 / 1000}s)`,
-        );
-        pending.forEach((p) => ns.kill(p));
+    if (results.flat().length === 0) {
+        // Nothing ran.
         return [];
-    } else {
-        return pids;
     }
+
+    if (results.some((arr) => arr.length === 0)) {
+        const pids = results.flat();
+        ns.print(
+            `Some failed to start. Cancelling pending (${pids.length})... (waiting ${1000 / 1000}s)`,
+        );
+        for (const pid of pids) {
+            ns.kill(pid);
+        }
+        return [];
+    }
+
+    return results;
+}
+
+function assertValidPlan(plan: RunInfo[]) {
+    for (const p of plan) {
+        assertTrue(p.threads > 0, "Thread count must be greater than 0.");
+    }
+}
+
+export function reprInfo(obj: RunInfo): string {
+    const sType = { HACK_SCRIPT: "H", WEAKEN_SCRIPT: "W", GROW_SCRIPT: "G" }[obj.script];
+    return `${sType}(t=${obj.threads}, args=${obj.args})`;
 }

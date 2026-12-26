@@ -2,7 +2,12 @@ import { NS } from "@ns";
 import { FindPaths, psAll, scanAll } from "./lib/globalutils";
 import { asTable } from "./lib/terminal/pretty";
 import { HACK_SCRIPT, HWGW_SCRIPT } from "./lib/script-paths";
-import { isPrepared } from "./lib/victimprep";
+import {
+    calcExpEndGame,
+    calcMPFperSecond,
+    isPrepared,
+    isTargetCandidate,
+} from "./lib/hacking/targeting";
 import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
 import { calcScoreLevelWeighted, calcScoreWIP, calcSimpleScore } from "./lib/hacking/targeting";
@@ -11,44 +16,35 @@ export async function main(ns: NS): Promise<void> {
     const data = ns.flags([
         ["maxDistance", -1], // hops away
         ["d", -1],
-        ["owned", false], // Show owned
-        ["o", false],
-        ["unhackable", false], // show non-hackable, (root + hack level)
-        ["h", false],
         ["all", false], // overrides all other filters. Show all.
         ["a", false],
         ["h", false], // hold
     ]);
-    const allOverride: boolean = data.all || data.a; // overrides some filter rules
-
-    const maxDistance: number = Math.max(data.maxDistance, data.d, allOverride ? 999 : -1);
-    const showOwned: boolean = data.owned || data.o || allOverride;
-    const showUnhackable: boolean = data["unhackable"] || data.h || allOverride; // unprofitable
+    const showAll: boolean = data.all || data.a;
+    const maxDistance: number = Math.max(data.maxDistance, data.d, showAll ? 999 : -1);
     const holdThat: boolean = data.h;
 
     ns.disableLog("ALL");
     if (holdThat) {
         await singleInstance(ns, "force");
         await runLogApp(ns, {
-            getContent: async () => GScanTable({ ns, maxDistance, showOwned, showUnhackable }),
+            getContent: async () => GScanTable({ ns, maxDistance, showAll }),
             getTitle: async () => "gscan",
         });
     } else {
-        ns.tprint("INFO\n" + GScanTable({ ns, maxDistance, showOwned, showUnhackable }));
+        ns.tprint("INFO\n" + GScanTable({ ns, maxDistance, showAll }));
     }
 }
 
 function GScanTable({
     ns,
     maxDistance,
-    showOwned,
-    showUnhackable,
+    showAll,
 }: {
     ns: NS;
     // allOverride: boolean,
     maxDistance: number;
-    showOwned: boolean;
-    showUnhackable: boolean;
+    showAll: boolean;
 }) {
     const servers = Array.from(scanAll(ns));
     const asPercent = (f: number, prec: number = 1) => `${(f * 100).toFixed(prec)}%`;
@@ -59,13 +55,10 @@ function GScanTable({
     const showedServers = servers
         .sort((a, b) => distance[a] - distance[b])
         .filter((s) => maxDistance < 0 || distance[s] < maxDistance)
-        .filter((s) => showOwned || !ns.getServer(s).purchasedByPlayer)
         .filter(
             (s) =>
-                showUnhackable ||
-                (ns.hasRootAccess(s) &&
-                    ns.getServerRequiredHackingLevel(s) <= ns.getHackingLevel() &&
-                    ns.getServerMaxMoney(s) > 1),
+                showAll ||
+                isTargetCandidate(ns.getServer(s), { skills: { hacking: ns.getHackingLevel() } }),
         );
 
     const ps = psAll(ns);
@@ -75,7 +68,7 @@ function GScanTable({
             showedServers
                 .map((hostname) => {
                     const srv = ns.getServer(hostname);
-                    const srvPreppedMock = {...srv};
+                    const srvPreppedMock = { ...srv };
                     srvPreppedMock.hackDifficulty = srvPreppedMock.minDifficulty;
                     const minSec = ns.getServerMinSecurityLevel(hostname);
                     const curSec = ns.getServerSecurityLevel(hostname);
@@ -85,7 +78,7 @@ function GScanTable({
                             .filter((p) => p.args[0] === hostname).length > 0;
                     const data: any = {
                         host: hostname,
-                        "money max": srv.moneyMax ? srv.moneyMax.toLocaleString("en-US") : "",
+                        "money max": srv.moneyMax ? ns.format.money(srv.moneyMax) : "",
                         "money %":
                             srv.moneyAvailable && srv.moneyMax
                                 ? asPercent(srv.moneyAvailable / srv.moneyMax)
@@ -97,17 +90,19 @@ function GScanTable({
                         distance: distance[hostname],
                         reqHack: srv.requiredHackingSkill ?? "-",
                         targeted: isTargeted ? "x" : "",
-                        prepped: isPrepared(ns, hostname) ? "x" : "",
+                        prepped: isPrepared(srv) ? "x" : "",
                         score: calcSimpleScore(ns, srvPreppedMock),
                         score2: calcScoreLevelWeighted(ns, srvPreppedMock),
                         score3: calcScoreWIP(ns, 0.1, srvPreppedMock),
+                        scoreMPF: calcMPFperSecond(ns, srvPreppedMock),
+                        exp: calcExpEndGame(ns, srvPreppedMock, ns.getPlayer()),
                     };
-                    if (!showUnhackable) {
+                    if (!showAll) {
                         delete data.root;
                     }
                     return data;
                 })
-                .sort((a, b) => a.score - b.score),
+                .sort((a, b) => a.scoreMPF - b.scoreMPF),
         ) + `Showing ${showedServers.length} out of ${servers.length} servers.`
     );
 }

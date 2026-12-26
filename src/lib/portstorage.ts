@@ -145,7 +145,7 @@ export function loadNamespace(namespace: string, create: boolean = true): KVName
         }
         if (defaultValue != get<T>(ns, key)) {
         }
-        return defaultValue;
+        return get<T>(ns, key) as T;
     }
 
     return {

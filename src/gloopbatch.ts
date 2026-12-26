@@ -1,6 +1,6 @@
 import { NS } from "@ns";
 import { psAll, scanAll } from "./lib/globalutils";
-import { isPrepared } from "./lib/victimprep";
+import { isPrepared } from "./lib/hacking/targeting";
 import { LOOPBATCH_SCRIPT } from "./lib/script-paths";
 
 // test file for misc function calls

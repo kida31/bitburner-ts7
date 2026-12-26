@@ -18,7 +18,7 @@ async function main(ns) {
   if (!setPidPort) {
     throw Error("???");
   }
-  setPidPort(ns, ${CODE_PLACEHOLDER});
+  setPidPort(ns, ${CODE_PLACEHOLDER} );
 }
 export {
   main
