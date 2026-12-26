@@ -1,64 +1,107 @@
 import { AutocompleteData, NS } from "@ns";
-import { createCLI } from "./lib/terminal/cli";
+import { parseScriptArg, createCLI } from "./lib/terminal/cli";
 import { Cheese } from "./lib/cheese";
 import { PortStorage } from "./lib/portstorage";
 
 export const CHEESE_BB_KEYS = "bb.js_keys" as const as keyof typeof globalThis;
 
 const cli = createCLI({
-    name: "BB Store",
+    name: "env",
     commands: {
         get: {
-            run: async (ns, args) => {
-                const [key, ..._] = args;
+            start: async (ns, args) => {
+                const key = args[0] as string;
+
                 if (key === undefined) {
-                    const st = PortStorage.all(ns);
-                    ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
+                }
+
+                const value = PortStorage.get(ns, key);
+                if (value === undefined) {
+                    ns.tprint(`ERROR key not defined: ${key}`);
                 } else {
-                    const value = PortStorage.get(ns, key as string);
-                    ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
+                    ns.tprint(`INFO ${value}`);
                 }
             },
         },
         set: {
-            run: async (ns, args) => {
-                const [key, value, ..._] = args;
-                if (value === undefined) {
-                    ns.tprint("UNDEFINED");
-                    ns.exit();
+            start: async (ns, args, flags) => {
+                const key = args[0] as string;
+
+                if (key === undefined) {
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
                 }
-                PortStorage.set(ns, key as string, value);
-                ns.tprint(`SUCCESS Set ${key}=${value}`);
+
+                const value = args[1];
+
+                if (value === undefined) {
+                    ns.tprint("ERROR Missing argument: 'value'");
+                    return;
+                }
+
+                const sudo: boolean = flags.force || flags.f;
+
+                if (!sudo) {
+                    ns.tprint("ERROR Requires -f or --force to set value");
+                    return;
+                }
+
+                const oldValue = PortStorage.get<typeof value>(ns, key);
+                PortStorage.set(ns, key as string, parseScriptArg(value));
+                ns.tprint(`SUCCESS ${key}=${oldValue} -> ${value}`);
             },
+            options: [
+                ["force", false],
+                ["f", false],
+            ],
         },
         unset: {
-            run: async (ns, args) => {
-                const [key, ..._] = args;
+            start: async (ns, args, flags) => {
+                const key = args[0] as string;
 
-                PortStorage.remove(ns, key as string);
+                if (key === undefined) {
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
+                }
+
+                const sudo: boolean = flags.force || flags.f;
+
+                if (!sudo) {
+                    ns.tprint("ERROR Requires -f or --force to set value");
+                    return;
+                }
+
+                PortStorage.remove(ns, key);
                 ns.tprint(`SUCCESS Unset ${key}`);
             },
+            options: [
+                ["force", false],
+                ["f", false],
+            ],
         },
     },
     autocomplete(data, args) {
         const keyList: string[] = Cheese.getValue<string[]>(CHEESE_BB_KEYS) ?? [];
-        const options = [["get", "set", "unset"], keyList];
+        const subcommands = ["get", "set", "unset"];
+        const options = [subcommands, keyList];
         const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
         return options[argIndex] ?? [];
     },
-    run(ns) {
+    start(ns) {
         const st = PortStorage.all(ns);
-        ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+        ns.tprint("INFO\n", JSON.stringify(st, undefined, 2));
     },
 });
 
 export async function main(ns: NS) {
-    if (ns.getHostname() !== "home") {
+    ns.disableLog("ALL");
+    if (ns.self().server !== "home") {
         throw Error("Can only modify config from 'home'");
     }
 
-    ns.ramOverride(1.75); // cli.run causes +1GB mistakenly
-    await cli.run(ns);
+    await cli.start(ns);
 }
 
 /**

@@ -14,6 +14,7 @@ export async function main(ns: NS): Promise<void> {
     ns.clearLog();
 
     const target = ns.args[0] as string;
+    hiccups[target] = 0;
     let batchCount = 0;
 
     while (true) {
@@ -45,6 +46,9 @@ export async function main(ns: NS): Promise<void> {
         } else {
             batchCount++;
             ns.clearLog();
+            for (const r of results.map(({ processes, ...r }) => r)) {
+                ns.print(JSON.stringify(r));
+            }
         }
 
         updateTitle();
@@ -67,7 +71,6 @@ async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
         // if (score > 0.95) {
         //     return true;
         // }
-        hiccups[target] ??= 0;
         hiccups[target]++;
         await ns.sleep(intervalMs);
     }

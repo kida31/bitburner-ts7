@@ -1,5 +1,5 @@
-import { AutocompleteData, NS, ScriptArg } from "@ns";
-import { createCLI } from "./lib/terminal/cli";
+import { AutocompleteData, NS } from "@ns";
+import { parseScriptArg, createCLI } from "./lib/terminal/cli";
 import { Cheese } from "./lib/cheese";
 import { DotEnv } from "./lib/dotenv";
 
@@ -9,52 +9,78 @@ const cli = createCLI({
     name: "env",
     commands: {
         get: {
-            run: async (ns, args) => {
-                const [key, ..._] = args;
+            start: async (ns, args) => {
+                const key = args[0] as string;
+
                 if (key === undefined) {
-                    const st = DotEnv.all(ns);
-                    ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
+                }
+
+                const value = DotEnv.get(ns, key);
+
+                if (value === undefined) {
+                    ns.tprint(`ERROR key not defined: ${key}`);
                 } else {
-                    const value = DotEnv.get(ns, key as string);
-                    ns.tprint(`INFO Get ${key}=${value === undefined ? "" : value}`);
+                    ns.tprint(`INFO ${value}`);
                 }
             },
         },
         set: {
-            run: async (ns, args) => {
-                const [key, value, ..._] = args;
-                DotEnv.set(ns, key as string, cleanParseValue(value));
-                ns.tprint(`SUCCESS Set ${key}=${value}`);
+            start: async (ns, args) => {
+                const key = args[0] as string;
+
+                if (key === undefined) {
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
+                }
+
+                const value = args[1];
+
+                if (value === undefined) {
+                    ns.tprint("ERROR Missing argument: 'value'");
+                    return;
+                }
+
+                const oldValue = DotEnv.get<typeof value>(ns, key);
+                DotEnv.set(ns, key as string, parseScriptArg(value));
+                ns.tprint(`SUCCESS ${key}=${oldValue} -> ${value}`);
             },
         },
         unset: {
-            run: async (ns, args) => {
-                const [key, ..._] = args;
+            start: async (ns, args) => {
+                const key = args[0] as string;
 
-                DotEnv.remove(ns, key as string);
+                if (key === undefined) {
+                    ns.tprint("ERROR missing 'key' argument");
+                    return;
+                }
+
+                DotEnv.remove(ns, key);
                 ns.tprint(`SUCCESS Unset ${key}`);
             },
         },
     },
     autocomplete(data, args) {
         const keyList: string[] = Cheese.getValue<string[]>(CHEESE_ENV_KEYS) ?? [];
-        const options = [["get", "set", "unset"], keyList];
+        const subcommands = ["get", "set", "unset"];
+        const options = [subcommands, keyList];
         const argIndex = data.command.endsWith(" ") ? args.length : args.length - 1;
         return options[argIndex] ?? [];
     },
-    run(ns) {
+    start(ns) {
         const st = DotEnv.all(ns);
-        ns.tprint("INFO ", JSON.stringify(st, undefined, 2));
+        ns.tprint("INFO\n", JSON.stringify(st, undefined, 2));
     },
 });
 
 export async function main(ns: NS) {
-    if (ns.getHostname() !== "home") {
+    ns.disableLog("ALL");
+    if (ns.self().server !== "home") {
         throw Error("Can only modify config from 'home'");
     }
 
-    ns.ramOverride(1.75); // cli.run causes +1GB mistakenly
-    await cli.run(ns);
+    await cli.start(ns);
 }
 
 /**
@@ -64,21 +90,4 @@ export async function main(ns: NS) {
  */
 export function autocomplete(data: AutocompleteData, args: []) {
     return cli.autocomplete(data, args);
-}
-
-// args values are funky. Clean up to expected types
-function cleanParseValue(value: ScriptArg): unknown {
-    if (typeof value !== "string") return value;
-
-    // Try number
-    if (value.trim() !== "" && Number.isFinite(Number(value))) {
-        return Number(value);
-    }
-
-    // Try boolean
-    if (value.toLowerCase() === "true") return true;
-    if (value.toLowerCase() === "false") return false;
-
-    // Fallback to string
-    return value;
 }

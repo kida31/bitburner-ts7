@@ -10,7 +10,3 @@ export function psAll(ns: NS): ProcessInfoPlus[] {
             ns.ps(hostname)
                 .map(p => ({ ...p, hostname })));
 }
-
-export function grepPs(ns: NS, grep: string, target: string = "ALL") {
-    
-}
