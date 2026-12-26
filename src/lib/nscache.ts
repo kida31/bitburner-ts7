@@ -100,7 +100,7 @@ function callNS<K extends NSFunctionName>(
 
 function readCache(ns: NS, name: AllowedFunction, key: string): unknown {
     const entries = CacheStorage.getOrDefault<Record<string, unknown>>(ns, name, {});
-    return entries[key];
+    return Object.prototype.hasOwnProperty.call(entries, key) ? entries[key] : undefined;
 }
 
 function writeCache(ns: NS, name: AllowedFunction, key: string, value: unknown) {
@@ -139,4 +139,11 @@ export async function main(ns: NS): Promise<void> {
 
     // This script costs the base RAM plus portstorage; getScriptRam RAM is added only on a cache miss.
     ns.tprint("This script costed=", ns.ramOverride());
+}
+
+export function clearNsCache(ns: NS) {
+    const keys = Object.keys(CacheStorage.all(ns));
+    for (const k of keys) {
+        CacheStorage.remove(ns, k);
+    }
 }
