@@ -25,6 +25,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
-    "@tanstack/react-table": "^8.21.3"
+    "@tanstack/react-table": "^8.21.3",
+    "js-sha256": "^1.1.0"
   }
 }

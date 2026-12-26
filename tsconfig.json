@@ -23,6 +23,6 @@
             "/*": ["./src/*"],
             "@ns": ["./NetscriptDefinitions.d.ts"],
             "@react": ["./src/lib/react.ts"]
-        }
+        },
     }
 }
