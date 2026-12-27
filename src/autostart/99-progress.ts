@@ -10,14 +10,6 @@ export async function main(ns: NS): Promise<void> {
     }
     ns.ui.openTail();
     await noodsAndJoes(ns);
-    while (!ns.singularity.purchaseTor()) {}
-
-    while (
-        !ns.singularity
-            .getDarkwebPrograms()
-            .map(ns.singularity.purchaseProgram)
-            .every((b) => b)
-    ) {}
 
     while (ns.singularity.getFactionRep("Daedalus") < 1000) {
         joinEverything(ns);
@@ -29,7 +21,7 @@ export async function main(ns: NS): Promise<void> {
 
 async function noodsAndJoes(ns: NS) {
     while (ns.getHackingLevel() < 10) {
-        await ns.grow("n00dles");
+        ns.singularity.universityCourse("Rothman University", "Data Structures");
     }
 
     async function prepareAndLoop(target: string, preRun?: () => void) {
@@ -42,10 +34,26 @@ async function noodsAndJoes(ns: NS) {
         return ns.run("loopbatch.js", 1, target);
     }
 
-    let pid = await prepareAndLoop("joesguns");
+    let pid = await prepareAndLoop("n00dles");
+    pid = await prepareAndLoop("joesguns", () => ns.kill(pid));
+
+    while (!ns.singularity.purchaseTor()) {
+        await ns.sleep(1_000);
+    }
+    ns.singularity.getDarkwebPrograms().forEach(ns.singularity.purchaseProgram);
 
     pid = await prepareAndLoop("phantasy", () => ns.kill(pid));
-    pid = await prepareAndLoop("rho-construction", () => ns.kill(pid));
+
+    while (
+        !ns.singularity
+            .getDarkwebPrograms()
+            .map(ns.singularity.purchaseProgram)
+            .every((b) => b)
+    ) {
+        await ns.sleep(1_000);
+    }
+
+    pid = await prepareAndLoop("the-hub", () => ns.kill(pid));
 }
 
 function joinEverything(ns: NS) {

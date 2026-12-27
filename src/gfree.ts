@@ -26,7 +26,9 @@ export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force", { ignoreArgs: true });
 
     const unit = ns.args[0] ? toRam(ns, ns.args[0]) : 0;
-    const fRam = (r: number) => ns.format.ram(r, 2);
+    function fRam(r: number) {
+        return ns.format.ram(r, 2);
+    }
 
     ns.atExit(() => {
         OverviewExtra.remove(ns, "gfree");

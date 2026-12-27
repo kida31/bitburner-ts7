@@ -8,39 +8,55 @@ let _augList: { name: string; factions: FactionName[]; price: number }[] = [];
 // buy any and all augments
 export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force", { ignoreArgs: true });
+    const { nf, neuroflux } = ns.flags([
+        ["nf", false],
+        ["neuroflux", false],
+    ]);
+
     ns.clearLog();
     ns.disableLog("ALL");
+
+    const includeNeuroflux = nf || neuroflux;
 
     while (true) {
         const budget = ns.getServerMoneyAvailable("home");
         const augList = getAugList(ns);
         const ownedAugs = ns.singularity.getOwnedAugmentations(true);
         const availableAugs = augList.filter((aug) => {
-            if (aug.name != "NeuroFlux Governor" && ownedAugs.some((a) => a === aug.name)) {
-                return false;
+            // Remove already owned. (Except for neuroflux);
+
+            if (ownedAugs.some((a) => a === aug.name)) {
+                if (includeNeuroflux && aug.name === "NeuroFlux Governor") {
+                    // ignore
+                } else {
+                    return false;
+                }
             }
 
+            // Check price
             if (aug.price > budget) {
                 ns.print(aug.name, " - too expensive");
                 return false;
             }
 
+            // Check pre-req augs
             const reqAugs = ns.singularity.getAugmentationPrereq(aug.name);
-            if (reqAugs.every((a) => ownedAugs.includes(a)))
-                aug.factions = aug.factions.filter((f) => {
-                    const enoughRep =
-                        ns.singularity.getFactionRep(f) >
-                        ns.singularity.getAugmentationRepReq(aug.name);
-                    if (!enoughRep) {
-                        ns.print(aug.name, " - too little rep ()", f);
-                    }
-                    return enoughRep;
-                });
+            if (!reqAugs.every((a) => ownedAugs.includes(a))) {
+                return false;
+            }
+
+            // Check rep requirements
+            aug.factions = aug.factions.filter(
+                (faction: FactionName) =>
+                    ns.singularity.getFactionRep(faction) >
+                    ns.singularity.getAugmentationRepReq(aug.name),
+            );
 
             if (aug.factions.length === 0) {
                 ns.print(aug.name, " - no factions offer");
                 return false;
             }
+
             return true;
         });
 
@@ -52,6 +68,7 @@ export async function main(ns: NS): Promise<void> {
 
         const orderedByPriceDesc = availableAugs.sort((a, b) => b.price - a.price);
         const candidate = orderedByPriceDesc[0];
+
         ns.print(`INFO [${candidate.factions[0]}] `, candidate.name, "?");
         if (ns.singularity.purchaseAugmentation(candidate.factions[0], candidate.name)) {
             ns.print("SUCCESS Purchased");
