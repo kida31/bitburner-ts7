@@ -10,25 +10,16 @@ interface LogAppOptions {
 
 export async function runLogApp(
     ns: NS,
-    {
-        getContent,
-        getTitle = async () => "",
-        refreshInterval = 1000,
-    }: LogAppOptions
+    { getContent, getTitle = async () => "", refreshInterval = 1000 }: LogAppOptions,
 ): Promise<void> {
     ns.ui.openTail();
 
     const styles = ns.ui.getStyles();
-    ns.ui.setTailFontSize(
-        Math.ceil(styles.fontSize * 0.8)
-    );
+    ns.ui.setTailFontSize(Math.ceil(styles.fontSize * 0.8));
 
     while (true) {
         try {
-            const [title, content] = await Promise.all([
-                getTitle(),
-                getContent(),
-            ]);
+            const [title, content] = await Promise.all([getTitle(), getContent()]);
 
             ns.ui.setTailTitle(title);
             ns.clearLog();
@@ -52,14 +43,13 @@ abstract class LogApp {
 
     abstract getContent(ns: NS): Promise<string>;
 
-
     async render(ns: NS) {
         ns.ui.openTail();
 
         {
             const styles = ns.ui.getStyles();
             const newFSize = Math.ceil(styles.fontSize * this.fontSize);
-            ns.ui.setTailFontSize(newFSize)
+            ns.ui.setTailFontSize(newFSize);
         }
 
         while (true) {
@@ -67,13 +57,12 @@ abstract class LogApp {
             if (!!title) {
                 ns.ui.setTailTitle(title);
             }
-            ns.clearLog()
-            ns.print(await this.getContent(ns))
+            ns.clearLog();
+            ns.print(await this.getContent(ns));
             await ns.sleep(1000 / this.refreshRate);
         }
     }
 }
-
 
 type FlagOption = Parameters<NS["flags"]>[0][number];
 type Flags = ReturnType<NS["flags"]>;
@@ -85,16 +74,9 @@ type Command = {
 
     commands?: Record<string, Command>;
 
-    autocomplete?: (
-        data: AutocompleteData,
-        args: string[]
-    ) => string[];
+    autocomplete?: (data: AutocompleteData, args: string[]) => string[];
 
-    run?: (
-        ns: NS,
-        args: ScriptArg[],
-        flags: Flags
-    ) => void | Promise<void>;
+    start?: (ns: NS, args: ScriptArg[], flags: Flags) => void | Promise<void>;
 };
 
 type CLIConfig = Command & {
@@ -138,22 +120,19 @@ export function createCLI(config: CLIConfig) {
         }
     }
 
-    function help(
-        ns: NS,
-        cmd: Command,
-        name: string,
-        detailed = false
-    ) {
+    function help(ns: NS, cmd: Command, name: string, detailed = false) {
         if (detailed) {
             ns.tprint(name);
             ns.tprint(cmd.description ?? "");
             ns.tprint(`Usage: ${name} ${cmd.usage ?? ""}`);
         } else {
-            const usage = cmd.usage ?? (
-                cmd.commands
-                    ? (cmd.run ? "[options] [command]" : "<command> [options]")
-                    : "[options]"
-            );
+            const usage =
+                cmd.usage ??
+                (cmd.commands
+                    ? cmd.start
+                        ? "[options] [command]"
+                        : "<command> [options]"
+                    : "[options]");
             ns.tprint(`${name} - ${cmd.description ?? ""}`);
             ns.tprint(`Usage: ${name} ${usage}`);
         }
@@ -169,31 +148,18 @@ export function createCLI(config: CLIConfig) {
         }
     }
 
-    async function runCommand(
-        ns: NS,
-        cmd: Command,
-        args: string[],
-        name: string
-    ): Promise<void> {
-        const flags = ns.flags([
-            ["help", false],
-            ...(cmd.options ?? []),
-        ]);
+    async function runCommand(ns: NS, cmd: Command, args: string[], name: string): Promise<void> {
+        const flags = ns.flags([["help", false], ...(cmd.options ?? [])]);
 
         if (flags.help) {
             help(ns, cmd, name, true);
             return;
         }
 
-        await cmd.run?.(ns, args, flags);
+        await cmd.start?.(ns, args, flags);
     }
 
-    async function execute(
-        ns: NS,
-        cmd: Command,
-        args: string[],
-        name: string
-    ): Promise<void> {
+    async function execute(ns: NS, cmd: Command, args: string[], name: string): Promise<void> {
         if (!cmd.commands) {
             await runCommand(ns, cmd, args, name);
             return;
@@ -202,7 +168,7 @@ export function createCLI(config: CLIConfig) {
         const [command, ...remaining] = args;
 
         if (!command) {
-            if (cmd.run) {
+            if (cmd.start) {
                 await runCommand(ns, cmd, args, name);
             } else {
                 help(ns, cmd, name);
@@ -222,7 +188,7 @@ export function createCLI(config: CLIConfig) {
             return;
         }
 
-        if (cmd.run) {
+        if (cmd.start) {
             await runCommand(ns, cmd, args, name);
             return;
         }
@@ -231,11 +197,7 @@ export function createCLI(config: CLIConfig) {
         help(ns, cmd, name);
     }
 
-    function autocomplete(
-        data: AutocompleteData,
-        cmd: Command,
-        args: string[]
-    ): string[] {
+    function autocomplete(data: AutocompleteData, cmd: Command, args: string[]): string[] {
         // Manual autocomplete wins over automatic command names.
         const manual = cmd.autocomplete?.(data, args);
         if (manual?.length) return manual;
@@ -246,9 +208,7 @@ export function createCLI(config: CLIConfig) {
 
         // Complete command names.
         if (!command || args.length === 1) {
-            return Object.keys(cmd.commands).filter(
-                key => key.startsWith(command ?? "")
-            );
+            return Object.keys(cmd.commands).filter((key) => key.startsWith(command ?? ""));
         }
 
         const child = cmd.commands[command];
@@ -256,7 +216,7 @@ export function createCLI(config: CLIConfig) {
     }
 
     return {
-        async run(ns: NS) {
+        async start(ns: NS) {
             await execute(ns, config, ns.args.map(String), name);
         },
 
@@ -264,4 +224,13 @@ export function createCLI(config: CLIConfig) {
             return autocomplete(data, config, args);
         },
     };
+}
+
+// args values are funky. Clean up to expected types
+export function parseScriptArg(value: ScriptArg): string | number | boolean | [] | object {
+    try {
+        return JSON.parse(value as string);
+    } catch {
+        return value;
+    }
 }

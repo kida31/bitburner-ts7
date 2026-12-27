@@ -26,7 +26,7 @@ type ClusterRunOptions = {
 const RESERVED_RAM: {
     [hostname: string]: number | undefined;
 } = {
-    home: 128,
+    home: 64,
 };
 
 function sumArray(arr: number[]): number {

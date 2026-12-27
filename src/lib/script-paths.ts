@@ -13,5 +13,3 @@ export const SHARE_SCRIPT = "scripts/share.js";
 export const LOOPBATCH_SCRIPT = "loopbatch.js";
 export const PREPARE_SCRIPT = "prepare.js";
 
-// --- bg processes
-export const BG_PS = "scripts/bg.gps.js";

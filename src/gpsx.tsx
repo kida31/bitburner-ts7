@@ -1,11 +1,30 @@
 import { NS } from "@ns";
-import { ProcessInfoExtended } from "./scripts/bg.gps";
-import { BG_PS } from "./lib/script-paths";
+import { ProcessInfoPlus, psAll } from "./lib/globalutils";
 import { singleInstance } from "./lib/magic";
 import { type ColumnDefinition } from "./lib/components/TSTable";
 import { DynamicTSTable } from "./lib/components/DynamicTSTable";
 import React from "react";
 import { FlexTail } from "./lib/components/FlexTail";
+
+type ProcessInfoExtended = ReturnType<typeof hydratePs>;
+
+function hydratePs(ns: NS, pi: ProcessInfoPlus) {
+    const rs = ns.getRunningScript(pi.pid);
+    if (!rs) {
+        throw Error("Hydrating active scripts, did not expect null");
+    }
+
+    const income = rs.onlineMoneyMade / rs.onlineRunningTime;
+    const expGain = rs.onlineExpGained / rs.onlineRunningTime;
+
+    return {
+        ...pi,
+        income,
+        ram: rs.dynamicRamUsage! * pi.threads,
+        expGain,
+        runningTime: rs.onlineRunningTime,
+    };
+}
 
 function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     return [
@@ -48,6 +67,12 @@ function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
             align: "right",
             formatter: (_col, value) => ns.format.number(value),
         },
+        {
+            key: "runningTime",
+            label: "Started",
+            align: "right",
+            formatter: (_col, value) => ns.format.time(value * 1000),
+        },
     ];
 }
 
@@ -56,29 +81,17 @@ export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force", { ignoreArgs: true, verbose: true });
     ns.clearLog();
     ns.ui.openTail();
+    ns.atExit(() => ns.ui.closeTail(ns.pid));
 
-    const pid = ns.run(BG_PS);
-    ns.atExit(() => {
-        // Cleanup child and own window
-        ns.kill(pid);
-        ns.ui.closeTail(ns.pid);
-    });
+    const fetchProcesses = async () => psAll(ns).map((pi) => hydratePs(ns, pi));
 
-    if (!pid) {
-        ns.tprint("ERROR Could not start background script. Maybe check your RAM");
-        ns.exit();
-    }
-
-    const ph = ns.port.getHandle(pid);
-    const fetch = async () => ph.peek() as ProcessInfoExtended[];
-
-    ns.ui.setTailTitle("pid=" + ns.pid);
+    ns.ui.setTailTitle("gpsx - Process Overview");
     const fontSize = Math.ceil(ns.ui.getStyles().fontSize * 0.8);
     ns.printRaw(
         <FlexTail ns={ns}>
             <div style={{ fontSize, lineHeight: 1.2 }}>
                 <DynamicTSTable
-                    data={fetch}
+                    data={fetchProcesses}
                     columns={processColumns(ns)}
                     groupby={"hostname"}
                     refreshInterval={500}

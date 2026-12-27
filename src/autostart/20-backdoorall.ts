@@ -18,11 +18,15 @@ export async function main(ns: NS): Promise<void> {
 }
 
 async function backdoorAll(ns: NS) {
-    const servers = Array.from(scanAll(ns)).map(ns.getServer).filter(needAndCanBackdoor);
+    const servers = Array.from(scanAll(ns))
+        .map(ns.getServer)
+        .filter(needAndCanBackdoor)
+        .sort((a, b) => (a.requiredHackingSkill ?? 0) - (b.requiredHackingSkill ?? 0));
     if (servers.length === 0) return false;
     ns.enableLog("singularity.installBackdoor");
 
     const newBackdoors = [];
+    ns.print("INFO Backdoor TODO list: ", servers.map(s => s.hostname));
     for (const { hostname } of servers) {
         const res = connectTo(ns, hostname);
         if (!res) {

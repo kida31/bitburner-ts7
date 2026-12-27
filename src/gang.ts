@@ -14,7 +14,7 @@ const cli = createCLI({
     name: "env",
     commands: {
         buy: {
-            run: async (ns, _, flags) => {
+            start: async (ns, _, flags) => {
                 const { b } = flags;
                 ns.ui.openTail();
                 while (true) {
@@ -30,7 +30,7 @@ const cli = createCLI({
             options: [["b", false]],
         },
         recruit: {
-            run: async (ns, _, flags) => {
+            start: async (ns, _, flags) => {
                 const { b } = flags;
                 ns.ui.openTail();
                 while (true) {
@@ -46,7 +46,7 @@ const cli = createCLI({
             options: [["b", false]],
         },
         assign: {
-            async run(ns, args, flags) {
+            async start(ns, args, flags) {
                 ns.ui.openTail();
                 const goalOrTask = args[0] as unknown;
                 const taskName = (() => {
@@ -74,7 +74,7 @@ const cli = createCLI({
             },
         },
         "test-asc": {
-            async run(ns) {
+            async start(ns) {
                 ns.ui.openTail();
                 ns.print("INFO Testing for ascension candidates");
                 const members = await testAscension(ns);
@@ -84,19 +84,19 @@ const cli = createCLI({
             },
         },
         rename: {
-            async run(ns) {
+            async start(ns) {
                 renameAll(ns);
             },
         },
 
         info: {
-            async run(ns) {
+            async start(ns) {
                 ns.ui.openTail();
                 await info(ns);
             },
         },
         auto: {
-            async run(ns) {
+            async start(ns) {
                 await singleInstance(ns, "force");
                 ns.ui.openTail();
                 ns.disableLog("ALL");
@@ -136,7 +136,7 @@ async function waitAndClose(ns: NS, ms: number) {
 export async function main(ns: NS) {
     ns.ramOverride(ns.ramOverride() - 1); // cli.run causes +1GB mistakenly
     ns.disableLog("ALL");
-    await cli.run(ns);
+    await cli.start(ns);
 }
 
 /**

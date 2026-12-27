@@ -8,13 +8,13 @@ const cli = createCLI({
     commands: {
         buy: {
             description: "Buy upgrades and servers until budget is empty.",
-            run(ns, args, _flags) {
+            start(ns, args, _flags) {
                 const f = args.length > 0 ? (args[0] as number) : 0.9;
                 autoPurchase(ns, f);
             },
         },
     },
-    run(ns, args, _flags) {
+    start(ns, args, _flags) {
         const f = args.length > 0 ? (args[0] as number) : 0.9;
         const est = estimatePurchase(ns, f);
         if (!est) {
@@ -27,7 +27,7 @@ const cli = createCLI({
 });
 
 export async function main(ns: NS): Promise<void> {
-    await cli.run(ns);
+    await cli.start(ns);
 }
 
 /**

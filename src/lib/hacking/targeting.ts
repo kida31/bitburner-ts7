@@ -50,7 +50,7 @@ export function calcExpEndGame(ns: NS, server: Server, player: Player) {
         ? ns.formulas.hacking.hackExp(server, player)
         : calculateHackingExpGain(server, player);
     const hTime = hackTime(ns, server, player);
-    return expPerThread / hTime * 100; // scoring easier to read
+    return (expPerThread / hTime) * 100; // scoring easier to read
 }
 
 /** Hack EXP Per thread */
@@ -243,4 +243,14 @@ export function isMinSec(server: Pick<Server, "minDifficulty" | "hackDifficulty"
     const minSec = server.minDifficulty;
     const isSec = server.hackDifficulty;
     return isSec < minSec + 0.05; /* good enough */
+}
+
+export function createPreppedMock(server: Server): Server {
+    return {
+        ...server,
+        moneyAvailable: server.moneyMax,
+        hackDifficulty: server.minDifficulty,
+        backdoorInstalled: true,
+        hasAdminRights: true,
+    };
 }

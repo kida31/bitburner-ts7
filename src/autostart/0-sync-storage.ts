@@ -14,6 +14,7 @@ import { Cheese } from "/lib/cheese";
 import { CHEESE_BB_KEYS } from "/bb";
 import { DotEnv } from "/lib/dotenv";
 import { CHEESE_ENV_KEYS } from "/env";
+import { clearNsCache } from "../lib/nscache";
 
 export async function startPortStorage(ns: NS) {
     if (ns.getHostname() !== "home") {
@@ -23,6 +24,7 @@ export async function startPortStorage(ns: NS) {
     await singleInstance(ns, "force", { ignoreArgs: true });
 
     if (initPortStorage(ns, loadHomeStorage(ns))) {
+        clearNsCache(ns); // Cached values can depend on BitNode multipliers.
         ns.tprint("SUCCESS PortStorage is ready");
     }
     updateKeys(ns);

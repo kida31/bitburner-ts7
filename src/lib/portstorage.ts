@@ -44,7 +44,7 @@ export const PortStorage = {
             key,
             value,
             source: {
-                hostname: ns.getHostname(),
+                hostname: ns.self().server,
                 pid: ns.pid,
                 scriptName: ns.getScriptName(),
                 msg: "setvalue",
@@ -62,7 +62,7 @@ export const PortStorage = {
             key,
             value: undefined,
             source: {
-                hostname: ns.getHostname(),
+                hostname: ns.self().server,
                 pid: ns.pid,
                 scriptName: ns.getScriptName(),
                 msg: "removevalue",
