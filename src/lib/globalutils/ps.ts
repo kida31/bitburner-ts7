@@ -1,12 +1,10 @@
 import { NS, ProcessInfo } from "@ns";
 import { scanAll } from "./scan";
 
-export type ProcessInfoPlus = ProcessInfo & { hostname: string }
-
+export type ProcessInfoPlus = ProcessInfo & { hostname: string };
 
 export function psAll(ns: NS): ProcessInfoPlus[] {
-    return Array.from(scanAll(ns))
-        .flatMap(hostname =>
-            ns.ps(hostname)
-                .map(p => ({ ...p, hostname })));
+    return Array.from(scanAll(ns)).flatMap((hostname) =>
+        ns.ps(hostname).map((p) => ({ ...p, hostname })),
+    );
 }

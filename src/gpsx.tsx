@@ -9,11 +9,20 @@ import { FlexTail } from "./lib/components/FlexTail";
 type ProcessInfoExtended = ReturnType<typeof hydratePs>;
 
 function hydratePs(ns: NS, pi: ProcessInfoPlus) {
+    const rs = ns.getRunningScript(pi.pid);
+    if (!rs) {
+        throw Error("Hydrating active scripts, did not expect null");
+    }
+
+    const income = rs.onlineMoneyMade / rs.onlineRunningTime;
+    const expGain = rs.onlineExpGained / rs.onlineRunningTime;
+
     return {
         ...pi,
-        income: ns.getScriptIncome(pi.filename, pi.hostname, ...pi.args),
-        ram: ns.getScriptRam(pi.filename, pi.hostname) * pi.threads,
-        expGain: ns.getScriptExpGain(pi.filename, pi.hostname, ...pi.args),
+        income,
+        ram: rs.dynamicRamUsage! * pi.threads,
+        expGain,
+        runningTime: rs.onlineRunningTime,
     };
 }
 
@@ -58,6 +67,12 @@ function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
             align: "right",
             formatter: (_col, value) => ns.format.number(value),
         },
+        {
+            key: "runningTime",
+            label: "Started",
+            align: "right",
+            formatter: (_col, value) => ns.format.time(value * 1000),
+        },
     ];
 }
 
@@ -68,9 +83,9 @@ export async function main(ns: NS): Promise<void> {
     ns.ui.openTail();
     ns.atExit(() => ns.ui.closeTail(ns.pid));
 
-    const fetchProcesses = async () => psAll(ns).map(pi => hydratePs(ns, pi));
+    const fetchProcesses = async () => psAll(ns).map((pi) => hydratePs(ns, pi));
 
-    ns.ui.setTailTitle("pid=" + ns.pid);
+    ns.ui.setTailTitle("gpsx - Process Overview");
     const fontSize = Math.ceil(ns.ui.getStyles().fontSize * 0.8);
     ns.printRaw(
         <FlexTail ns={ns}>

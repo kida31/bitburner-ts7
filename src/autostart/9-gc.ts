@@ -4,7 +4,7 @@ import { singleInstance } from "/lib/magic";
 
 // Garbage collector
 const WHITELIST_PID_END = 10;
-const INTERVAL_MS = 30_000;
+const INTERVAL_MS = 15_000;
 const DELAY_MS = 1_000;
 
 export async function main(ns: NS): Promise<void> {
@@ -30,6 +30,19 @@ export async function main(ns: NS): Promise<void> {
         }
 
         ns.print("Idling...");
-        await ns.sleep(INTERVAL_MS);
+        await sleepTicker(ns, INTERVAL_MS);
+    }
+}
+
+async function sleepTicker(ns: NS, timeMs: number, intervalMs: number = 2000) {
+    let remainder = timeMs;
+    let i = 0;
+    while (remainder > 0) {
+        await ns.sleep(Math.min(remainder, intervalMs));
+        remainder -= intervalMs;
+
+        i++;
+        i %= 4;
+        ns.ui.setTailTitle(`Port Garbage Collector ${".".repeat(i)}`);
     }
 }

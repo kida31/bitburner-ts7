@@ -7,6 +7,7 @@ import {
     calcMPFperSecond,
     isPrepared,
     isTargetCandidate,
+    createPreppedMock,
 } from "./lib/hacking/targeting";
 import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
@@ -68,8 +69,7 @@ function GScanTable({
             showedServers
                 .map((hostname) => {
                     const srv = ns.getServer(hostname);
-                    const srvPreppedMock = { ...srv };
-                    srvPreppedMock.hackDifficulty = srvPreppedMock.minDifficulty;
+                    const srvMock = createPreppedMock(srv);
                     const minSec = ns.getServerMinSecurityLevel(hostname);
                     const curSec = ns.getServerSecurityLevel(hostname);
                     const isTargeted =
@@ -91,11 +91,11 @@ function GScanTable({
                         reqHack: srv.requiredHackingSkill ?? "-",
                         targeted: isTargeted ? "x" : "",
                         prepped: isPrepared(srv) ? "x" : "",
-                        score: calcSimpleScore(ns, srvPreppedMock),
-                        score2: calcScoreLevelWeighted(ns, srvPreppedMock),
-                        score3: calcScoreWIP(ns, 0.1, srvPreppedMock),
-                        scoreMPF: calcMPFperSecond(ns, srvPreppedMock),
-                        exp: calcExpEndGame(ns, srvPreppedMock, ns.getPlayer()),
+                        score: calcSimpleScore(ns, srvMock),
+                        score2: calcScoreLevelWeighted(ns, srvMock),
+                        // score3: calcScoreWIP(ns, 0.1, srvPreppedMock),
+                        scoreMPF: calcMPFperSecond(ns, srvMock),
+                        exp: calcExpEndGame(ns, srvMock, ns.getPlayer()),
                     };
                     if (!showAll) {
                         delete data.root;
