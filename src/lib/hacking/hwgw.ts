@@ -4,7 +4,8 @@ import { execTransaction, planHWGW } from "./batch";
 
 export function hwgw(ns: NS, targetName: string, hackFraction: number) {
     if (!isPrepared(ns.getServer(targetName))) {
-        throw new InvalidTargetError(`Target ${targetName} is not ready`);
+        ns.print(`WARNING Target ${targetName} is not ready`);
+        // throw new InvalidTargetError(`Target ${targetName} is not ready`);
     }
 
     const plan = planHWGW(ns, targetName, hackFraction);

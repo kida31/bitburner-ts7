@@ -1,4 +1,4 @@
-import { AutocompleteData, NS } from "@ns";
+import { AutocompleteData, NS, Server } from "@ns";
 import { singleInstance } from "./lib/magic";
 
 import { isPrepared } from "./lib/hacking/targeting";
@@ -6,7 +6,6 @@ import { DotEnv } from "./lib/dotenv";
 import { hwgw } from "./lib/hacking/hwgw";
 
 // test file for misc function calls
-let hiccups: Record<string, number> = {};
 
 export async function main(ns: NS): Promise<void> {
     await singleInstance(ns, "force");
@@ -14,8 +13,9 @@ export async function main(ns: NS): Promise<void> {
     ns.clearLog();
 
     const target = ns.args[0] as string;
-    hiccups[target] = 0;
     let batchCount = 0;
+
+    const tracker = trackServer(ns, target);
 
     while (true) {
         const minDelay = DotEnv.getOrSet<number>(ns, "minDelay", 200);
@@ -29,12 +29,30 @@ export async function main(ns: NS): Promise<void> {
         const updateTitle = () => {
             const wTimeInfo = `s/w=${ns.format.number(ns.getWeakenTime(target) / 1000, 0)}`;
             ns.ui.setTailTitle(
-                `HWGW [${ns.args}] f=${ns.format.percent(hackFraction, 2)} dt=${minDelay}(+${loopInterval}) ${wTimeInfo} #${batchCount}(-${hiccups[target] ?? 0})`,
+                `HWGW [${ns.args}] f=${ns.format.percent(hackFraction, 2)} dt=${minDelay}(+${loopInterval}) ${wTimeInfo} #${batchCount} ok=${ns.format.percent(tracker.okness(), 1)})`,
             );
         };
 
-        const isReady = await tryWaitForServer(ns, target);
-        if (!isReady) {
+        tracker.update();
+
+        let hackApproved = false;
+        {
+            // Waits a total of this time, in intervals to check for a state
+            const totalWaitTIme = ns.getWeakenTime(target); // arbitrary
+            const intervalMs = 100;
+            const retries = Math.ceil(totalWaitTIme / intervalMs);
+
+            for (let attmpt = 0; attmpt < retries; attmpt++) {
+                tracker.update();
+                if (tracker.isRelativelyPrepped()) {
+                    hackApproved = true;
+                    break;
+                }
+                await ns.sleep(intervalMs);
+            }
+        }
+
+        if (!hackApproved) {
             ns.print(`WARNING Not prepped in time. Aborting...`);
             return;
         }
@@ -53,29 +71,48 @@ export async function main(ns: NS): Promise<void> {
 
         updateTitle();
         await ns.sleep(loopInterval);
+        if (batchCount % 1000 === 0) await ns.sleep(1_000);
     }
 }
 
-async function tryWaitForServer(ns: NS, target: string): Promise<boolean> {
-    const waitTime = ns.getWeakenTime(target); // arbitrary
-    const intervalMs = 200;
-    const retries = Math.ceil(waitTime / intervalMs);
+function trackServer(ns: NS, hostname: string) {
+    const historyMaxTimeMs = 10_000;
 
-    for (let attmpt = 0; attmpt < retries; attmpt++) {
-        if (isPrepared(ns.getServer(target))) {
-            return true;
+    const history: {
+        timestampMs: number;
+        isPrepped: boolean;
+        // state: Server;
+    }[] = [];
+
+    function update() {
+        const snapshot = ns.getServer(hostname);
+        const nowMs = performance.now();
+
+        history.push({
+            // state: snapshot,
+            timestampMs: nowMs,
+            isPrepped: isPrepared(snapshot),
+        });
+
+        for (const h of history.filter((h) => nowMs - h.timestampMs > historyMaxTimeMs)) {
+            const idx = history.indexOf(h);
+            history.splice(idx);
         }
-
-        // const score = calcPreppedHeuristic(ns, target);
-        // ns.print(`INFO target not fully prepped. (score=${score}`);
-        // if (score > 0.95) {
-        //     return true;
-        // }
-        hiccups[target]++;
-        await ns.sleep(intervalMs);
     }
 
-    return false;
+    function isRelativelyPrepped(): boolean {
+        return history.some((h) => h.isPrepped);
+    }
+
+    function okness(): number {
+        return history.filter((h) => h.isPrepped).length / history.length;
+    }
+
+    return {
+        update,
+        isRelativelyPrepped,
+        okness,
+    };
 }
 
 /**

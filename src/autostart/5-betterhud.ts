@@ -12,6 +12,6 @@ export async function main(ns: NS) {
     
     while (true) {
         updateOverviewHud(ns);
-        await ns.sleep(100);
+        await ns.sleep(250);
     }
 }

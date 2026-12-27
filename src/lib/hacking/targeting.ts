@@ -65,7 +65,7 @@ function calculateHackingExpGain(server: Server, player: Player): number {
 }
 
 // Calculate hack percent for one thread. (Ex: 0.25 would steal 25% of the server's current value.)
-function hackPercent(ns: NS, server: Server, player: Player) {
+export function hackPercent(ns: NS, server: Server, player: Player) {
     if (isFormulasUnlocked(ns)) {
         return ns.formulas.hacking.hackPercent(server, player);
     }

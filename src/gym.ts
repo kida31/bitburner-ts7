@@ -2,11 +2,11 @@ import { GymLocationName, GymType, NS, Player } from "@ns";
 import { singleInstance } from "./lib/magic";
 
 const GYM_LIST: GymLocationName[] = [
-    "Crush Fitness Gym",
-    "Iron Gym",
-    "Millenium Fitness Gym",
-    "Powerhouse Gym",
-    "Snap Fitness Gym",
+    // "Crush Fitness Gym", // Aevum, bad
+    // "Iron Gym",  // S13, bad
+    "Millenium Fitness Gym", // Volhaven
+    "Powerhouse Gym", // S13
+    "Snap Fitness Gym", // Aevum
 ] as const;
 
 const gymTypeToSkill = {
@@ -30,10 +30,10 @@ export async function main(ns: NS): Promise<void> {
         while (ns.getPlayer().skills[statType] < levelReq) {
             for (const gym of GYM_LIST) {
                 if (ns.singularity.gymWorkout(gym, gType, false)) {
-                    break;
+                    break;  
                 }
             }
-            await ns.sleep(2_000);
+            await ns.sleep(10_000);
         }
     }
 }

@@ -20,8 +20,9 @@ export async function main(ns: NS): Promise<void> {
 }
 
 async function noodsAndJoes(ns: NS) {
+    ns.singularity.universityCourse("Rothman University", "Data Structures", false);
     while (ns.getHackingLevel() < 10) {
-        ns.singularity.universityCourse("Rothman University", "Data Structures");
+        await ns.sleep(10_000)
     }
 
     async function prepareAndLoop(target: string, preRun?: () => void) {

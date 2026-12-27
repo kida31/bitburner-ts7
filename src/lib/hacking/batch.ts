@@ -3,6 +3,7 @@ import { WEAKEN_SCRIPT, HACK_SCRIPT, GROW_SCRIPT } from "../script-paths";
 import { DotEnv } from "../dotenv";
 import { execOnCluster } from "../cluster";
 import { assertTrue } from "../assertions";
+import { hackPercent } from "./targeting";
 
 type RunInfo = {
     script: string;
@@ -30,9 +31,9 @@ export function planHWGW(
     if (typeof minDelayMs !== "number") {
         throw Error("minDelay is not a number");
     }
-    // How many hacking threads, assume single security fix
-    const flatHackAmount = hackFraction * ns.getServerMaxMoney(target);
-    const tHack = Math.ceil(ns.hackAnalyzeThreads(target, flatHackAmount)); // fraction by default
+
+    const percentPerHack = hackPercent(ns, ns.getServer(target), ns.getPlayer());
+    const tHack = Math.floor(hackFraction / percentPerHack); // fraction by default
     if (tHack < 1) {
         throw Error("Unexpected. Less than or equal 1 hack thread planned. " + target);
     }
@@ -45,7 +46,7 @@ export function planHWGW(
     const tWeaken1 = Math.ceil(hackSecCost / DSEC_WEAKEN);
 
     // Grow
-    const stolenFraction = tHack * ns.hackAnalyze(target);
+    const stolenFraction = tHack * percentPerHack;
     const growthReq = 1.0 / (1.0 - stolenFraction);
     assert(growthReq > 1, "GrowthReq");
     const tGrow = Math.ceil(ns.growthAnalyze(target, growthReq) * 1.02); // affected by cores + 2% padding
