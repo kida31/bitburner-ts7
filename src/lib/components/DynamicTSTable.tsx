@@ -10,12 +10,16 @@ export function DynamicTSTable<T>({
     columns: columnsOrFetch,
     groupby,
     rowActions,
+    getRowId,
+    getSubRows,
 }: {
     data: () => Promise<T[]>;
     refreshInterval: number;
     columns?: ColumnDefinition<T>[] | (() => Promise<ColumnDefinition<T>[]>);
     groupby?: keyof T;
     rowActions?: (row: T) => ReactNode;
+    getRowId?: (row: T, index: number) => string;
+    getSubRows?: (row: T) => T[] | undefined;
 }) {
     const [data, setData] = useState<T[]>([]);
     const [columns, setColumns] = useState<ColumnDefinition<T>[]>();
@@ -65,6 +69,8 @@ export function DynamicTSTable<T>({
             columns={columns}
             groupBy={groupby}
             rowActions={rowActions}
+            getRowId={getRowId}
+            getSubRows={getSubRows}
             enableFiltering
         />
     );

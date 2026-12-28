@@ -29,7 +29,7 @@ export type ColumnDefinition<T> =
               key: K;
               label?: string;
               align?: ColumnAlign;
-              formatter?: (col: K, value: T[K]) => string;
+              formatter?: (col: K, value: T[K], row: T, expanded: boolean) => ReactNode;
               aggregate?: ColumnAggregate;
           };
       }[keyof T];
@@ -47,13 +47,15 @@ export type TSTableProps<T> = {
     defaultExpanded?: boolean;
     paginateExpandedRows?: boolean;
     rowActions?: (row: T) => ReactNode;
+    getRowId?: (row: T, index: number) => string;
+    getSubRows?: (row: T) => T[] | undefined;
 };
 
 type ResolvedColumn<T> = {
     key: keyof T;
     label: string;
     align: ColumnAlign;
-    formatter?: (col: keyof T, value: unknown) => string;
+    formatter?: (col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode;
     aggregate?: ColumnAggregate;
 };
 
@@ -89,7 +91,7 @@ export function resolveColumns<T>(
                       label: col.label ?? String(key),
                       align: col.align ?? "left",
                       formatter: col.formatter as
-                          | ((col: keyof T, value: unknown) => string)
+                          | ((col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode)
                           | undefined,
                       aggregate: col.aggregate,
                   }
@@ -139,13 +141,17 @@ export function useTSTable<T>({
     columnVisibility,
     onColumnVisibilityChange,
     pageSize,
-    defaultExpanded = false,
+    defaultExpanded,
     paginateExpandedRows = true,
     rowActions,
+    getRowId,
+    getSubRows,
 }: TSTableProps<T>): Table<T> {
+    const treeEnabled = getSubRows !== undefined;
+    const startExpanded = defaultExpanded ?? false;
     const [sorting, setSorting] = useState<SortingState>([]);
     const [internalFilter, setInternalFilter] = useState("");
-    const [expanded, setExpanded] = useState<ExpandedState>(defaultExpanded ? true : {});
+    const [expanded, setExpanded] = useState<ExpandedState>(startExpanded ? true : {});
     const defaultPageSize = pageSize && pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE;
     const [pagination, setPagination] = useState<PaginationState>({
         pageIndex: 0,
@@ -176,9 +182,18 @@ export function useTSTable<T>({
             ...(col.aggregate ? { aggregationFn: AGGREGATE_FNS[col.aggregate] } : {}),
             cell: (info) => {
                 if (info.cell.getIsPlaceholder()) return null;
-                if (info.cell.getIsAggregated() && !col.aggregate) return null;
+                if (info.row.getIsGrouped() && info.cell.getIsAggregated() && !col.aggregate) {
+                    return null;
+                }
                 const value = info.getValue();
-                return col.formatter ? col.formatter(col.key, value) : String(value);
+                return col.formatter
+                    ? col.formatter(
+                          col.key,
+                          value,
+                          info.row.original,
+                          info.row.getIsExpanded(),
+                      )
+                    : String(value);
             },
         }));
         if (rowActions) {
@@ -200,13 +215,14 @@ export function useTSTable<T>({
     }, [resolved, groupBy, rowActions]);
 
     const groupingEnabled = grouping.length > 0;
+    const expandable = groupingEnabled || treeEnabled;
     const groupingKey = grouping.join(",");
     const filteringEnabled = enableFiltering === true || filter !== undefined;
     const globalFilter = filter !== undefined ? filter : internalFilter;
 
     useEffect(() => {
-        setExpanded(defaultExpanded ? true : {});
-    }, [groupingKey, defaultExpanded]);
+        setExpanded(startExpanded ? true : {});
+    }, [groupingKey, startExpanded]);
 
     const setGlobalFilter: OnChangeFn<string> = (updater) => {
         const next =
@@ -231,31 +247,31 @@ export function useTSTable<T>({
         state: {
             sorting,
             pagination,
-            ...(groupingEnabled ? { grouping, expanded } : {}),
+            ...(groupingEnabled ? { grouping } : {}),
+            ...(expandable ? { expanded } : {}),
             ...(filteringEnabled ? { globalFilter } : {}),
             ...(columnVisibility !== undefined ? { columnVisibility } : {}),
         },
         onSortingChange: setSorting,
         onPaginationChange: setPagination,
-        ...(groupingEnabled ? { onExpandedChange: setExpanded } : {}),
+        ...(expandable ? { onExpandedChange: setExpanded } : {}),
         ...(filteringEnabled
             ? {
                   onGlobalFilterChange: setGlobalFilter,
                   globalFilterFn,
+                  filterFromLeafRows: treeEnabled,
                   getFilteredRowModel: getFilteredRowModel(),
                   getColumnCanGlobalFilter: () => true,
               }
             : {}),
         ...(columnVisibility !== undefined ? { onColumnVisibilityChange } : {}),
-        ...(groupingEnabled
-            ? {
-                  getGroupedRowModel: getGroupedRowModel(),
-                  getExpandedRowModel: getExpandedRowModel(),
-              }
-            : {}),
+        ...(groupingEnabled ? { getGroupedRowModel: getGroupedRowModel() } : {}),
+        ...(expandable ? { getExpandedRowModel: getExpandedRowModel() } : {}),
         autoResetPageIndex: false,
         autoResetExpanded: false,
         paginateExpandedRows,
+        ...(getRowId ? { getRowId } : {}),
+        ...(getSubRows ? { getSubRows } : {}),
         getCoreRowModel: getCoreRowModel(),
         getSortedRowModel: getSortedRowModel(),
         getPaginationRowModel: getPaginationRowModel(),
@@ -272,10 +288,12 @@ export function useTSTable<T>({
 }
 
 export function TSTable<T>(props: TSTableProps<T>) {
-    const { data, enableFiltering, filter, onFilterChange } = props;
+    const { data, enableFiltering, filter, onFilterChange, getSubRows } = props;
     const table = useTSTable(props);
+    const treeEnabled = getSubRows !== undefined;
     const pagination = table.getState().pagination;
-    const pageSizes = pageSizesFor(Math.max(data.length, pagination.pageSize));
+    const rowCount = treeEnabled ? table.getPrePaginationRowModel().rows.length : data.length;
+    const pageSizes = pageSizesFor(Math.max(rowCount, pagination.pageSize));
     const pageSizeOptions = pageSizes.includes(pagination.pageSize)
         ? pageSizes
         : [...pageSizes, pagination.pageSize].sort((a, b) => a - b);
@@ -334,7 +352,12 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                     {table.getRowModel().rows.map((row) => (
                         <tr
                             key={row.id}
-                            style={row.getIsGrouped() ? { fontWeight: "bold" } : undefined}
+                            style={
+                                row.getIsGrouped() ||
+                                (treeEnabled && row.depth === 0 && row.getCanExpand())
+                                    ? { fontWeight: "bold" }
+                                    : undefined
+                            }
                         >
                             {row.getVisibleCells().map((cell, i) => {
                                 if (cell.getIsGrouped()) {
@@ -367,6 +390,46 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                                         </td>
                                     );
                                 }
+                                const content = cell.getIsPlaceholder()
+                                    ? null
+                                    : flexRender(
+                                          cell.column.columnDef.cell,
+                                          cell.getContext(),
+                                      );
+                                if (treeEnabled && i === 0) {
+                                    return (
+                                        <td
+                                            key={cell.id}
+                                            style={{
+                                                ...CELL_STYLE,
+                                                textAlign: alignOf(cell.column),
+                                                backgroundColor: stripe(i),
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    paddingLeft: `${row.depth * 1.2}em`,
+                                                }}
+                                            >
+                                                {content}
+                                                {row.getCanExpand() && (
+                                                    <>
+                                                        {" "}
+                                                        <span
+                                                            onClick={row.getToggleExpandedHandler()}
+                                                            style={{
+                                                                cursor: "pointer",
+                                                                userSelect: "none",
+                                                            }}
+                                                        >
+                                                            {row.getIsExpanded() ? "▾" : "▸"}
+                                                        </span>
+                                                    </>
+                                                )}
+                                            </span>
+                                        </td>
+                                    );
+                                }
                                 return (
                                     <td
                                         key={cell.id}
@@ -376,12 +439,7 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                                             backgroundColor: stripe(i),
                                         }}
                                     >
-                                        {cell.getIsPlaceholder()
-                                            ? null
-                                            : flexRender(
-                                                  cell.column.columnDef.cell,
-                                                  cell.getContext(),
-                                              )}
+                                        {content}
                                     </td>
                                 );
                             })}

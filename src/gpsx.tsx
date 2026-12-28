@@ -3,10 +3,19 @@ import { ProcessInfoPlus, psAll } from "./lib/globalutils";
 import { singleInstance } from "./lib/magic";
 import { type ColumnDefinition } from "./lib/components/TSTable";
 import { DynamicTSTable } from "./lib/components/DynamicTSTable";
-import React from "react";
+import { buildProcessTree } from "./lib/globalutils/processTree";
+import React, { useMemo, useRef, useState } from "react";
 import { FlexTail } from "./lib/components/FlexTail";
+import { getCluster } from "./lib/cluster";
 
+const REFRESH_INTERVAL_MS = 1_000;
 type ProcessInfoExtended = ReturnType<typeof hydratePs>;
+type ProcessRow = ProcessInfoExtended & {
+    subRows?: ProcessRow[];
+    ramMax: number;
+    self?: Pick<ProcessInfoExtended, "threads" | "ram" | "income">;
+};
+type ViewMode = "host" | "parent";
 
 function hydratePs(ns: NS, pi: ProcessInfoPlus) {
     const rs = ns.getRunningScript(pi.pid);
@@ -19,6 +28,8 @@ function hydratePs(ns: NS, pi: ProcessInfoPlus) {
 
     return {
         ...pi,
+        ...rs,
+        parent: rs.parent,
         income,
         ram: rs.dynamicRamUsage! * pi.threads,
         expGain,
@@ -26,15 +37,24 @@ function hydratePs(ns: NS, pi: ProcessInfoPlus) {
     };
 }
 
-function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
+function ownTotal(
+    own: number,
+    total: number,
+    expanded: boolean,
+    format: (value: number) => string,
+): string {
+    return expanded ? `${format(own)} / ${format(total)}` : format(total);
+}
+
+function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
     return [
-        { key: "hostname", label: "Host" },
         { key: "filename", label: "Script" },
         {
             key: "pid",
             label: "PID",
             align: "right",
         },
+        { key: "hostname", label: "Host" },
         {
             key: "args",
             label: "Args",
@@ -45,21 +65,43 @@ function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
             label: "Threads",
             align: "right",
             aggregate: "sum",
-            formatter: (_col, value) => ns.format.number(value, 0, undefined, true),
+            formatter: (_col, value, row, expanded) =>
+                row.self
+                    ? ownTotal(row.self.threads, value, expanded, (v) =>
+                          ns.format.number(v, 0, undefined, true),
+                      )
+                    : ns.format.number(value, 0, undefined, true),
         },
         {
             key: "ram",
-            label: "RAM",
+            label: "Memory",
             align: "right",
             aggregate: "sum",
-            formatter: (_col, value) => ns.format.ram(value),
+            formatter: (_col, value, row, expanded) => {
+                const pct = (v: number) =>
+                    row.ramMax > 0 ? ns.format.percent(v / row.ramMax, 2) : "-";
+                const title =
+                    row.self !== undefined
+                        ? ownTotal(row.self.ram, value, expanded, (v) => ns.format.ram(v))
+                        : ns.format.ram(value);
+                return (
+                    <span style={{ display: "block" }} title={title}>
+                        {row.self !== undefined
+                            ? ownTotal(row.self.ram, value, expanded, pct)
+                            : pct(value)}
+                    </span>
+                );
+            },
         },
         {
             key: "income",
             label: "Income",
             align: "right",
             aggregate: "sum",
-            formatter: (_col, value) => ns.format.money(value),
+            formatter: (_col, value, row, expanded) =>
+                row.self
+                    ? ownTotal(row.self.income, value, expanded, (v) => ns.format.money(v))
+                    : ns.format.money(value),
         },
         {
             key: "expGain",
@@ -76,6 +118,77 @@ function processColumns(ns: NS): ColumnDefinition<ProcessInfoExtended>[] {
     ];
 }
 
+function summarizeProcessTree(roots: ProcessRow[]): ProcessRow[] {
+    // Whole-subtree totals stay the same when a filter hides child rows.
+    return roots.map((root) => {
+        const children = root.subRows ?? [];
+        if (children.length === 0) return root;
+        const rows = [root, ...children];
+        const total = (key: "threads" | "ram" | "income") =>
+            rows.reduce((sum, row) => sum + row[key], 0);
+        return {
+            ...root,
+            self: { threads: root.threads, ram: root.ram, income: root.income },
+            threads: total("threads"),
+            ram: total("ram"),
+            income: total("income"),
+        };
+    });
+}
+
+function Gpsx({ ns }: { ns: NS }) {
+    const [view, setView] = useState<ViewMode>("parent");
+    const columns = useMemo(() => processColumns(ns), [ns]);
+    const getRowId = useMemo(() => (row: ProcessRow) => String(row.pid), []);
+    const getSubRows = useMemo(() => (row: ProcessRow) => row.subRows, []);
+    const parentHistory = useRef(new Map<number, number>());
+    const fetchData = useMemo(
+        () => async () => {
+            const cluster = getCluster(ns);
+            const rows: ProcessRow[] = psAll(ns).map((pi) => ({
+                ...hydratePs(ns, pi),
+                ramMax: cluster.ramMax,
+            }));
+            // Build in both views so exited-parent history survives view switches.
+            const tree = buildProcessTree(rows, parentHistory.current);
+            return view === "parent" ? summarizeProcessTree(tree) : rows;
+        },
+        [ns, view],
+    );
+
+    return (
+        <>
+            <div style={{ marginBottom: "0.25em" }}>
+                <label>
+                    View:{" "}
+                    <select
+                        value={view}
+                        onChange={(event) => setView(event.target.value as ViewMode)}
+                    >
+                        <option value="host">Hosts</option>
+                        <option value="parent">Process tree</option>
+                    </select>
+                </label>
+            </div>
+            <DynamicTSTable
+                key={view}
+                data={fetchData}
+                columns={columns}
+                groupby={view === "host" ? "hostname" : undefined}
+                getRowId={getRowId}
+                getSubRows={view === "parent" ? getSubRows : undefined}
+                refreshInterval={REFRESH_INTERVAL_MS}
+                rowActions={(row) => (
+                    <>
+                        <TailButton ns={ns} pid={row.pid} />
+                        <KillButton ns={ns} pInfo={row} />
+                    </>
+                )}
+            />
+        </>
+    );
+}
+
 export async function main(ns: NS): Promise<void> {
     ns.disableLog("ALL");
     await singleInstance(ns, "force", { ignoreArgs: true, verbose: true });
@@ -83,25 +196,12 @@ export async function main(ns: NS): Promise<void> {
     ns.ui.openTail();
     ns.atExit(() => ns.ui.closeTail(ns.pid));
 
-    const fetchProcesses = async () => psAll(ns).map((pi) => hydratePs(ns, pi));
-
     ns.ui.setTailTitle("gpsx - Process Overview");
     const fontSize = Math.ceil(ns.ui.getStyles().fontSize * 0.8);
     ns.printRaw(
         <FlexTail ns={ns}>
             <div style={{ fontSize, lineHeight: 1.2 }}>
-                <DynamicTSTable
-                    data={fetchProcesses}
-                    columns={processColumns(ns)}
-                    groupby={"hostname"}
-                    refreshInterval={500}
-                    rowActions={(row) => (
-                        <>
-                            <TailButton ns={ns} pid={row.pid} />
-                            <KillButton ns={ns} pInfo={row} />
-                        </>
-                    )}
-                />
+                <Gpsx ns={ns} />
             </div>
         </FlexTail>,
     );

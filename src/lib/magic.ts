@@ -8,6 +8,7 @@ type SingleInstanceOptions = {
     verbose?: boolean; // default: false
     context?: "global" | "server"; // unique globally or per server instance; default: global
     ignoreArgs?: boolean; // considers other scripts "the same" regardless of their arguments. (only script name)
+    skipRamOverride?: boolean; // default=false, ns-KILL RAM is avoided and will be (added) when used. Skip if parent script already uses KILL
 }
 
 /** Behaviour to limit script to a single instance. */
@@ -21,11 +22,12 @@ export async function singleInstance(
         verbose = false,
         context = "global",
         ignoreArgs = false,
+        skipRamOverride = false,
     } = options;
 
     const thisName = ns.getScriptName();
     const thisPid = ns.pid;
-    const thisHostname = ns.getHostname();
+    const thisHostname = ns.self().server;
 
     // Other processes
     const psList = psAll(ns).filter(p =>
@@ -57,7 +59,8 @@ export async function singleInstance(
 
     if (forceLatest) {
         if (verbose) ns.print("An instance of this script is already running. Kill old instances.");
-        psList.forEach(p => ns.kill(p.pid));
+        if (!skipRamOverride) ns.ramOverride(ns.ramOverride() + 0.5);
+        psList.forEach(p => ns["kill"](p.pid));
     } else {
         if (verbose) ns.print("An instance of this script is already running. Ignoring new script instance.");
         ns.exit();

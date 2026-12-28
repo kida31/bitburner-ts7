@@ -3,7 +3,6 @@ import { createCLI } from "./lib/terminal/cli";
 import { assignTaskAll, buyStuffForGang } from "./lib/gang/combat";
 import { testAscension } from "./lib/gang/combat";
 import { recruitAll, renameAll } from "./lib/gang/general";
-import { info } from "./lib/gang/info";
 import { singleInstance } from "./lib/magic";
 import { getBestTaskFor, Goal, TASK_GOALS } from "./lib/gang/calculations";
 import { manageMembersMain } from "./lib/gang/members";
@@ -86,13 +85,6 @@ const cli = createCLI({
         rename: {
             async start(ns) {
                 renameAll(ns);
-            },
-        },
-
-        info: {
-            async start(ns) {
-                ns.ui.openTail();
-                await info(ns);
             },
         },
         auto: {

@@ -7,7 +7,7 @@ type ServerRamInfo = {
     ramUsed: number;
     ramAvailable: number;
     ramReserved?: number;
-    cores: Server["cpuCores"];
+    cores?: Server["cpuCores"];
 };
 
 type ClusterInfo = {
@@ -36,14 +36,18 @@ function sumArray(arr: number[]): number {
 export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
     const servers = Array.from(scanAll(ns))
         .filter((s) => ns.hasRootAccess(s))
-        .map((s) => ns.getServer(s));
+        .map((hostname) => ({
+            hostname,
+            maxRam: ns.getServerMaxRam(hostname),
+            ramUsed: ns.getServerUsedRam(hostname),
+        }));
+        
 
     const ramPerServer: ClusterInfo["servers"] = servers.map((s) => {
         const ramReserved = RESERVED_RAM[s.hostname] ?? 0;
         const ramMax = Math.max(s.maxRam - ramReserved, 0);
         const ramUsed = s.ramUsed;
         const rawAvailable = Math.max(ramMax - ramUsed, 0);
-        const cores = s.cpuCores;
 
         const limitedRamAvailable = quantizeValue(rawAvailable, minimalRamUnit);
 
@@ -53,7 +57,6 @@ export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
             ramUsed,
             ramAvailable: limitedRamAvailable,
             ramReserved,
-            cores,
         };
     });
 
