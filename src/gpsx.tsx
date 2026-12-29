@@ -144,7 +144,20 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
             key: "runningTime",
             label: "Started",
             align: "right",
-            formatter: (_col, value) => ns.format.time(value * 1000),
+            formatter: (_col, value) => {
+                const nowMs = performance.now();
+                const timeText = ns.format.time(value * 1000);
+                if (value * 1000 <= nowMs) {
+                    return timeText;
+                } else {
+                    const title = ns.format.time(nowMs) + " since start.";
+                    return (
+                        <span style={{ display: "block" }} title={title}>
+                            {timeText}*
+                        </span>
+                    );
+                }
+            },
         },
         { key: "hostname", label: "Host", initiallyHidden: true },
         { key: "filename", label: "Script", initiallyHidden: true },
