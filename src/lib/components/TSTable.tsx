@@ -31,6 +31,7 @@ export type ColumnDefinition<T> =
               align?: ColumnAlign;
               formatter?: (col: K, value: T[K], row: T, expanded: boolean) => ReactNode;
               aggregate?: ColumnAggregate;
+              initiallyHidden?: boolean;
           };
       }[keyof T];
 
@@ -57,6 +58,7 @@ type ResolvedColumn<T> = {
     align: ColumnAlign;
     formatter?: (col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode;
     aggregate?: ColumnAggregate;
+    initiallyHidden?: boolean;
 };
 
 type ColumnMeta = {
@@ -73,6 +75,7 @@ const AGGREGATE_FNS: Record<ColumnAggregate, "sum" | "mean" | "min" | "max" | "c
 };
 
 const ACTIONS_COLUMN_ID = "__actions";
+const TOGGLE_COLUMN_ID = "__toggleColumns";
 
 export function resolveColumns<T>(
     data: T[],
@@ -94,6 +97,7 @@ export function resolveColumns<T>(
                           | ((col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode)
                           | undefined,
                       aggregate: col.aggregate,
+                      initiallyHidden: col.initiallyHidden,
                   }
                 : { key, label: String(key), align: "left" },
         );
@@ -173,6 +177,28 @@ export function useTSTable<T>({
     );
     const resolved = columns === undefined ? autoResolved : explicitResolved;
 
+    const [internalVisibility, setInternalVisibility] = useState<VisibilityState>({});
+    const initiallyHiddenIds = useMemo(
+        () => resolved.filter((col) => col.initiallyHidden).map((col) => String(col.key)),
+        [resolved],
+    );
+    const visibility = useMemo<VisibilityState>(() => {
+        if (columnVisibility !== undefined) return columnVisibility;
+        if (initiallyHiddenIds.length === 0) return internalVisibility;
+        const next = { ...internalVisibility };
+        for (const id of initiallyHiddenIds) {
+            if (!(id in next)) next[id] = false;
+        }
+        return next;
+    }, [columnVisibility, internalVisibility, initiallyHiddenIds]);
+    const setVisibility: OnChangeFn<VisibilityState> = (updater) => {
+        if (columnVisibility !== undefined) {
+            onColumnVisibilityChange?.(updater);
+        } else {
+            setInternalVisibility(updater);
+        }
+    };
+
     const { tableColumns, grouping } = useMemo(() => {
         const defs: ColumnDef<T>[] = resolved.map((col) => ({
             id: String(col.key),
@@ -205,6 +231,48 @@ export function useTSTable<T>({
                 enableSorting: false,
                 enableGrouping: false,
                 enableGlobalFilter: false,
+                enableHiding: false,
+            });
+        }
+        if (initiallyHiddenIds.length > 0) {
+            defs.push({
+                id: TOGGLE_COLUMN_ID,
+                header: ({ table: t }) => {
+                    const expanded = initiallyHiddenIds.every(
+                        (id) => t.getColumn(id)?.getIsVisible() ?? true,
+                    );
+                    return (
+                        <button
+                            type="button"
+                            aria-label={expanded ? "Hide columns" : "Show columns"}
+                            aria-expanded={expanded}
+                            onClick={() =>
+                                t.setColumnVisibility((prev) => {
+                                    const next = { ...prev };
+                                    for (const id of initiallyHiddenIds) next[id] = !expanded;
+                                    return next;
+                                })
+                            }
+                            style={{
+                                cursor: "pointer",
+                                background: "none",
+                                border: "none",
+                                padding: 0,
+                                font: "inherit",
+                                color: "inherit",
+                                lineHeight: "inherit",
+                            }}
+                        >
+                            {expanded ? "◄" : "►"}
+                        </button>
+                    );
+                },
+                cell: () => null,
+                meta: { align: "center" } satisfies ColumnMeta,
+                enableSorting: false,
+                enableGrouping: false,
+                enableGlobalFilter: false,
+                enableHiding: false,
             });
         }
         const groupingIds =
@@ -212,7 +280,7 @@ export function useTSTable<T>({
                 ? [String(groupBy)]
                 : [];
         return { tableColumns: defs, grouping: groupingIds };
-    }, [resolved, groupBy, rowActions]);
+    }, [resolved, groupBy, rowActions, initiallyHiddenIds]);
 
     const groupingEnabled = grouping.length > 0;
     const expandable = groupingEnabled || treeEnabled;
@@ -250,7 +318,7 @@ export function useTSTable<T>({
             ...(groupingEnabled ? { grouping } : {}),
             ...(expandable ? { expanded } : {}),
             ...(filteringEnabled ? { globalFilter } : {}),
-            ...(columnVisibility !== undefined ? { columnVisibility } : {}),
+            columnVisibility: visibility,
         },
         onSortingChange: setSorting,
         onPaginationChange: setPagination,
@@ -264,7 +332,7 @@ export function useTSTable<T>({
                   getColumnCanGlobalFilter: () => true,
               }
             : {}),
-        ...(columnVisibility !== undefined ? { onColumnVisibilityChange } : {}),
+        onColumnVisibilityChange: setVisibility,
         ...(groupingEnabled ? { getGroupedRowModel: getGroupedRowModel() } : {}),
         ...(expandable ? { getExpandedRowModel: getExpandedRowModel() } : {}),
         autoResetPageIndex: false,
@@ -411,21 +479,27 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                                                     paddingLeft: `${row.depth * 1.2}em`,
                                                 }}
                                             >
-                                                {content}
-                                                {row.getCanExpand() && (
-                                                    <>
-                                                        {" "}
-                                                        <span
-                                                            onClick={row.getToggleExpandedHandler()}
-                                                            style={{
-                                                                cursor: "pointer",
-                                                                userSelect: "none",
-                                                            }}
-                                                        >
-                                                            {row.getIsExpanded() ? "▾" : "▸"}
-                                                        </span>
-                                                    </>
+                                                {row.getCanExpand() ? (
+                                                    <span
+                                                        onClick={row.getToggleExpandedHandler()}
+                                                        style={{
+                                                            display: "inline-block",
+                                                            width: "1em",
+                                                            cursor: "pointer",
+                                                            userSelect: "none",
+                                                        }}
+                                                    >
+                                                        {row.getIsExpanded() ? "▾" : "▸"}
+                                                    </span>
+                                                ) : (
+                                                    <span
+                                                        style={{
+                                                            display: "inline-block",
+                                                            width: "1em",
+                                                        }}
+                                                    />
                                                 )}
+                                                {content}
                                             </span>
                                         </td>
                                     );

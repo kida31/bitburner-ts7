@@ -48,29 +48,11 @@ function ownTotal(
 
 function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
     return [
-        { key: "filename", label: "Script" },
+        { key: "title", label: "Name" },
         {
             key: "pid",
             label: "PID",
             align: "right",
-        },
-        { key: "hostname", label: "Host" },
-        {
-            key: "args",
-            label: "Args",
-            formatter: (_col, value) => value.join(" "),
-        },
-        {
-            key: "threads",
-            label: "Threads",
-            align: "right",
-            aggregate: "sum",
-            formatter: (_col, value, row, expanded) =>
-                row.self
-                    ? ownTotal(row.self.threads, value, expanded, (v) =>
-                          ns.format.number(v, 0, undefined, true),
-                      )
-                    : ns.format.number(value, 0, undefined, true),
         },
         {
             key: "ram",
@@ -114,6 +96,27 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
             label: "Started",
             align: "right",
             formatter: (_col, value) => ns.format.time(value * 1000),
+        },
+        { key: "hostname", label: "Host", initiallyHidden: true },
+        { key: "filename", label: "Script", initiallyHidden: true },
+        {
+            key: "args",
+            label: "Args",
+            formatter: (_col, value) => value.join(" "),
+            initiallyHidden: true,
+        },
+        {
+            key: "threads",
+            label: "Threads",
+            align: "right",
+            aggregate: "sum",
+            formatter: (_col, value, row, expanded) =>
+                row.self
+                    ? ownTotal(row.self.threads, value, expanded, (v) =>
+                          ns.format.number(v, 0, undefined, true),
+                      )
+                    : ns.format.number(value, 0, undefined, true),
+            initiallyHidden: true,
         },
     ];
 }
