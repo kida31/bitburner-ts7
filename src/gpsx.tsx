@@ -9,12 +9,17 @@ import { FlexTail } from "./lib/components/FlexTail";
 import { getCluster } from "./lib/cluster";
 
 const REFRESH_INTERVAL_MS = 1_000;
+
+const SUMMED_KEYS = ["threads", "ram", "income", "expGain"] as const;
+type SummedKey = (typeof SUMMED_KEYS)[number];
 type ProcessInfoExtended = ReturnType<typeof hydratePs>;
+type Summed = Pick<ProcessInfoExtended, SummedKey>;
 type ProcessRow = ProcessInfoExtended & {
     subRows?: ProcessRow[];
     ramMax: number;
-    self?: Pick<ProcessInfoExtended, "threads" | "ram" | "income">;
+    self?: Summed;
 };
+
 type ViewMode = "host" | "parent";
 
 function hydratePs(ns: NS, pi: ProcessInfoPlus) {
@@ -46,6 +51,13 @@ function ownTotal(
     return expanded ? `${format(own)} / ${format(total)}` : format(total);
 }
 
+function sumOwn(rows: ProcessRow[], pick: (row: Summed) => number): number {
+    return rows.reduce(
+        (total, row) => total + pick(row.self ?? row) + sumOwn(row.subRows ?? [], pick),
+        0,
+    );
+}
+
 function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
     return [
         { key: "title", label: "Name" },
@@ -57,11 +69,22 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
         {
             key: "ram",
             label: "Memory",
+            renderHeader: (rows) => {
+                const ramMax = rows[0]?.ramMax ?? 0;
+                const ramUsed = sumOwn(rows, (row) => row.ram);
+                return (
+                    <>
+                        {ns.format.percent(ramMax > 0 ? ramUsed / ramMax : 0, 0)}
+                        <br />
+                        Memory
+                    </>
+                );
+            },
             align: "right",
             aggregate: "sum",
             formatter: (_col, value, row, expanded) => {
                 const pct = (v: number) =>
-                    row.ramMax > 0 ? ns.format.percent(v / row.ramMax, 2) : "-";
+                    row.ramMax > 0 ? ns.format.percent(v / row.ramMax, 1) : "-";
                 const title =
                     row.self !== undefined
                         ? ownTotal(row.self.ram, value, expanded, (v) => ns.format.ram(v))
@@ -78,6 +101,16 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
         {
             key: "income",
             label: "Income",
+            renderHeader: (rows) => {
+                const total = sumOwn(rows, (row) => (Number.isFinite(row.income) ? row.income : 0));
+                return (
+                    <>
+                        {ns.format.money(total)}/s
+                        <br />
+                        Income
+                    </>
+                );
+            },
             align: "right",
             aggregate: "sum",
             formatter: (_col, value, row, expanded) =>
@@ -88,8 +121,24 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
         {
             key: "expGain",
             label: "Exp/s",
+            renderHeader: (rows) => {
+                const total = sumOwn(rows, (row) =>
+                    Number.isFinite(row.expGain) ? row.expGain : 0,
+                );
+                return (
+                    <>
+                        {ns.format.number(total, 1)}/s
+                        <br />
+                        Exp/s
+                    </>
+                );
+            },
             align: "right",
-            formatter: (_col, value) => ns.format.number(value),
+            aggregate: "sum",
+            formatter: (_col, value, row, expanded) =>
+                row.self
+                    ? ownTotal(row.self.expGain, value, expanded, (v) => ns.format.number(v))
+                    : ns.format.number(value),
         },
         {
             key: "runningTime",
@@ -123,20 +172,16 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
 
 function summarizeProcessTree(roots: ProcessRow[]): ProcessRow[] {
     // Whole-subtree totals stay the same when a filter hides child rows.
-    return roots.map((root) => {
-        const children = root.subRows ?? [];
+    function summarize(root: ProcessRow): ProcessRow {
+        const children = (root.subRows ?? []).map(summarize);
         if (children.length === 0) return root;
         const rows = [root, ...children];
-        const total = (key: "threads" | "ram" | "income") =>
-            rows.reduce((sum, row) => sum + row[key], 0);
-        return {
-            ...root,
-            self: { threads: root.threads, ram: root.ram, income: root.income },
-            threads: total("threads"),
-            ram: total("ram"),
-            income: total("income"),
-        };
-    });
+        const total = (key: SummedKey) => rows.reduce((sum, row) => sum + row[key], 0);
+        const self = Object.fromEntries(SUMMED_KEYS.map((key) => [key, root[key]])) as Summed;
+        const totals = Object.fromEntries(SUMMED_KEYS.map((key) => [key, total(key)])) as Summed;
+        return { ...root, subRows: children, self, ...totals };
+    }
+    return roots.map(summarize);
 }
 
 function Gpsx({ ns }: { ns: NS }) {
@@ -181,6 +226,7 @@ function Gpsx({ ns }: { ns: NS }) {
                 getRowId={getRowId}
                 getSubRows={view === "parent" ? getSubRows : undefined}
                 refreshInterval={REFRESH_INTERVAL_MS}
+                headerVerticalAlign="bottom"
                 rowActions={(row) => (
                     <>
                         <TailButton ns={ns} pid={row.pid} />

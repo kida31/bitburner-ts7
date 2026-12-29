@@ -29,6 +29,7 @@ export type ColumnDefinition<T> =
           [K in keyof T]: {
               key: K;
               label?: string;
+              renderHeader?: (data: T[]) => ReactNode;
               align?: ColumnAlign;
               formatter?: (col: K, value: T[K], row: T, expanded: boolean) => ReactNode;
               aggregate?: ColumnAggregate;
@@ -51,11 +52,13 @@ export type TSTableProps<T> = {
     rowActions?: (row: T) => ReactNode;
     getRowId?: (row: T, index: number) => string;
     getSubRows?: (row: T) => T[] | undefined;
+    headerVerticalAlign?: React.CSSProperties["verticalAlign"];
 };
 
 type ResolvedColumn<T> = {
     key: keyof T;
     label: string;
+    renderHeader?: (data: T[]) => ReactNode;
     align: ColumnAlign;
     formatter?: (col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode;
     aggregate?: ColumnAggregate;
@@ -118,6 +121,7 @@ export function resolveColumns<T>(
                 ? {
                       key,
                       label: col.label ?? String(key),
+                      renderHeader: col.renderHeader,
                       align: col.align ?? "left",
                       formatter: col.formatter as
                           | ((col: keyof T, value: unknown, row: T, expanded: boolean) => ReactNode)
@@ -229,7 +233,9 @@ export function useTSTable<T>({
         const defs: ColumnDef<T>[] = resolved.map((col) => ({
             id: String(col.key),
             accessorFn: (row) => row[col.key],
-            header: col.label,
+            header: col.renderHeader
+                ? (ctx) => col.renderHeader!(ctx.table.options.data)
+                : col.label,
             meta: { align: col.align, label: col.label } satisfies ColumnMeta,
             ...(col.aggregate ? { aggregationFn: AGGREGATE_FNS[col.aggregate] } : {}),
             cell: (info) => {
@@ -458,6 +464,7 @@ export function TSTable<T>(props: TSTableProps<T>) {
                                             ...CELL_STYLE,
                                             cursor: canSort ? "pointer" : undefined,
                                             textAlign: alignOf(header.column),
+                                            verticalAlign: props.headerVerticalAlign,
                                             backgroundColor: stripe(i),
                                         }}
                                     >

@@ -12,6 +12,7 @@ export function DynamicTSTable<T>({
     rowActions,
     getRowId,
     getSubRows,
+    headerVerticalAlign,
 }: {
     data: () => Promise<T[]>;
     refreshInterval: number;
@@ -20,6 +21,7 @@ export function DynamicTSTable<T>({
     rowActions?: (row: T) => ReactNode;
     getRowId?: (row: T, index: number) => string;
     getSubRows?: (row: T) => T[] | undefined;
+    headerVerticalAlign?: React.CSSProperties["verticalAlign"];
 }) {
     const [data, setData] = useState<T[]>([]);
     const [columns, setColumns] = useState<ColumnDefinition<T>[]>();
@@ -71,6 +73,7 @@ export function DynamicTSTable<T>({
             rowActions={rowActions}
             getRowId={getRowId}
             getSubRows={getSubRows}
+            headerVerticalAlign={headerVerticalAlign}
             enableFiltering
         />
     );
