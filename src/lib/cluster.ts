@@ -23,17 +23,15 @@ type ClusterRunOptions = {
     allowPartial?: boolean;
 };
 
-const RESERVED_RAM: {
-    [hostname: string]: number | undefined;
-} = {
-    home: 64,
-};
-
 function sumArray(arr: number[]): number {
     return arr.reduce((total, num) => total + num, 0);
 }
 
-export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
+export function getCluster(
+    ns: NS,
+    minimalRamUnit?: number,
+    reserved?: { [hostname: string]: number | undefined },
+): ClusterInfo {
     const servers = Array.from(scanAll(ns))
         .filter((s) => ns.hasRootAccess(s))
         .map((hostname) => ({
@@ -41,13 +39,12 @@ export function getCluster(ns: NS, minimalRamUnit?: number): ClusterInfo {
             maxRam: ns.getServerMaxRam(hostname),
             ramUsed: ns.getServerUsedRam(hostname),
         }));
-        
 
     const ramPerServer: ClusterInfo["servers"] = servers.map((s) => {
-        const ramReserved = RESERVED_RAM[s.hostname] ?? 0;
-        const ramMax = Math.max(s.maxRam - ramReserved, 0);
+        const ramReserved = reserved?.[s.hostname] ?? 0;
+        const ramMax = s.maxRam;
         const ramUsed = s.ramUsed;
-        const rawAvailable = Math.max(ramMax - ramUsed, 0);
+        const rawAvailable = Math.max(ramMax - ramUsed - ramReserved, 0);
 
         const limitedRamAvailable = quantizeValue(rawAvailable, minimalRamUnit);
 
@@ -235,6 +232,7 @@ function distributeAcrossCluster({
     allowPartial,
     log = false,
     options,
+    reserved,
 }: {
     ns: NS;
     script: string;
@@ -245,12 +243,13 @@ function distributeAcrossCluster({
     allowPartial: boolean;
     log?: boolean;
     options: Omit<RunOptions, "threads"> | undefined;
+    reserved: { [hostname: string]: number | undefined };
 }) {
     const pids: number[] = [];
     let threadsTodo = totalThreads;
 
     while (threadsTodo > 0) {
-        const cluster = getCluster(ns, scriptRamBase);
+        const cluster = getCluster(ns, scriptRamBase, reserved);
         filterAvailableServers(cluster);
         const destination = pickDestination(cluster, scriptRamBase);
 
@@ -308,6 +307,13 @@ function distributeAcrossCluster({
 
 // --- Public entry point ---
 
+// Reserved RAM only limits what execOnCluster places on a host; it never lowers ramMax.
+const RESERVED_RAM: {
+    [hostname: string]: number | undefined;
+} = {
+    home: 24,
+};
+
 /** Executes script with options on the cluster.
  * Returns resulting process ids
  * */
@@ -320,12 +326,7 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
     const scriptRamBase = getScriptRamBase(ns, script);
     const workloadRam = scriptRamBase * threads;
 
-    // NOTE: preserved from original. This sort mutates the object returned by
-    // getCluster, but the loop below always re-fetches & re-filters, so it's
-    // effectively dead. Kept to avoid any chance of behavior change in case
-    // getCluster caches/returns a shared reference.
-    const cluster = getCluster(ns, scriptRamBase);
-    cluster.servers.sort((a, b) => a.ramAvailable - b.ramAvailable);
+    const cluster = getCluster(ns, scriptRamBase, RESERVED_RAM);
 
     if (!clusterCanFit(ns, cluster, script, threads, scriptRamBase, workloadRam, allowPartial)) {
         return [];
@@ -340,5 +341,6 @@ export function execOnCluster(ns: NS, script: string, opts: ClusterRunOptions = 
         args,
         allowPartial,
         options,
+        reserved: RESERVED_RAM,
     });
 }
