@@ -1,6 +1,7 @@
 import { useState, useEffect, type ReactNode } from "react";
 import { ColumnDefinition, TSTable } from "./TSTable";
 import React from "react";
+import type { SortingState } from "@tanstack/react-table";
 
 // Callers: keep `data` and `columns` identity stable (module const or memoized),
 // otherwise the effect refetches on every parent render.
@@ -13,6 +14,7 @@ export function DynamicTSTable<T>({
     getRowId,
     getSubRows,
     headerVerticalAlign,
+    defaultSorting,
 }: {
     data: () => Promise<T[]>;
     refreshInterval: number;
@@ -22,6 +24,7 @@ export function DynamicTSTable<T>({
     getRowId?: (row: T, index: number) => string;
     getSubRows?: (row: T) => T[] | undefined;
     headerVerticalAlign?: React.CSSProperties["verticalAlign"];
+    defaultSorting?: SortingState;
 }) {
     const [data, setData] = useState<T[]>([]);
     const [columns, setColumns] = useState<ColumnDefinition<T>[]>();
@@ -74,6 +77,7 @@ export function DynamicTSTable<T>({
             getRowId={getRowId}
             getSubRows={getSubRows}
             headerVerticalAlign={headerVerticalAlign}
+            defaultSorting={defaultSorting}
             enableFiltering
         />
     );

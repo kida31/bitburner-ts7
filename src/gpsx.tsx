@@ -227,6 +227,7 @@ function Gpsx({ ns }: { ns: NS }) {
                 getSubRows={view === "parent" ? getSubRows : undefined}
                 refreshInterval={REFRESH_INTERVAL_MS}
                 headerVerticalAlign="bottom"
+                defaultSorting={[{ id: "ram", desc: true }]}
                 rowActions={(row) => (
                     <>
                         <TailButton ns={ns} pid={row.pid} />

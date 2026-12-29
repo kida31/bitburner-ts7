@@ -48,6 +48,7 @@ export type TSTableProps<T> = {
     onColumnVisibilityChange?: OnChangeFn<VisibilityState>;
     pageSize?: number;
     defaultExpanded?: boolean;
+    defaultSorting?: SortingState;
     paginateExpandedRows?: boolean;
     rowActions?: (row: T) => ReactNode;
     getRowId?: (row: T, index: number) => string;
@@ -176,6 +177,7 @@ export function useTSTable<T>({
     onColumnVisibilityChange,
     pageSize,
     defaultExpanded,
+    defaultSorting,
     paginateExpandedRows = true,
     rowActions,
     getRowId,
@@ -183,7 +185,7 @@ export function useTSTable<T>({
 }: TSTableProps<T>): Table<T> {
     const treeEnabled = getSubRows !== undefined;
     const startExpanded = defaultExpanded ?? false;
-    const [sorting, setSorting] = useState<SortingState>([]);
+    const [sorting, setSorting] = useState<SortingState>(defaultSorting ?? []);
     const [internalFilter, setInternalFilter] = useState("");
     const [expanded, setExpanded] = useState<ExpandedState>(startExpanded ? true : {});
     const defaultPageSize = pageSize && pageSize > 0 ? pageSize : DEFAULT_PAGE_SIZE;
