@@ -8,6 +8,7 @@ import {
     getPaginationRowModel,
     getSortedRowModel,
     useReactTable,
+    type Cell,
     type ColumnDef,
     type ExpandedState,
     type FilterFn,
@@ -76,6 +77,31 @@ const AGGREGATE_FNS: Record<ColumnAggregate, "sum" | "mean" | "min" | "max" | "c
 
 const ACTIONS_COLUMN_ID = "__actions";
 const TOGGLE_COLUMN_ID = "__toggleColumns";
+const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
+const CLICKABLE_STYLE: React.CSSProperties = { cursor: "pointer", userSelect: "none" };
+const TREE_TOGGLE_STYLE: React.CSSProperties = {
+    ...CLICKABLE_STYLE,
+    display: "inline-block",
+    width: "1em",
+};
+const SPACER_STYLE: React.CSSProperties = { display: "inline-block", width: "1em" };
+const BOLD_STYLE: React.CSSProperties = { fontWeight: "bold" };
+const PAGER_STYLE: React.CSSProperties = {
+    display: "flex",
+    gap: "0.5em",
+    alignItems: "center",
+    marginTop: "0.25em",
+};
+const COLUMN_TOGGLE_STYLE: React.CSSProperties = {
+    cursor: "pointer",
+    background: "none",
+    border: "none",
+    padding: 0,
+    font: "inherit",
+    color: "inherit",
+    lineHeight: "inherit",
+};
+const stripe = (i: number) => (i % 2 ? "rgba(128, 128, 128, 0.05)" : undefined);
 
 export function resolveColumns<T>(
     data: T[],
@@ -213,12 +239,7 @@ export function useTSTable<T>({
                 }
                 const value = info.getValue();
                 return col.formatter
-                    ? col.formatter(
-                          col.key,
-                          value,
-                          info.row.original,
-                          info.row.getIsExpanded(),
-                      )
+                    ? col.formatter(col.key, value, info.row.original, info.row.getIsExpanded())
                     : String(value);
             },
         }));
@@ -253,15 +274,7 @@ export function useTSTable<T>({
                                     return next;
                                 })
                             }
-                            style={{
-                                cursor: "pointer",
-                                background: "none",
-                                border: "none",
-                                padding: 0,
-                                font: "inherit",
-                                color: "inherit",
-                                lineHeight: "inherit",
-                            }}
+                            style={COLUMN_TOGGLE_STYLE}
                         >
                             {expanded ? "◄" : "►"}
                         </button>
@@ -355,6 +368,55 @@ export function useTSTable<T>({
     return table;
 }
 
+function TSTableBodyCell<T>({
+    cell,
+    index,
+    treeEnabled,
+}: {
+    cell: Cell<T, unknown>;
+    index: number;
+    treeEnabled: boolean;
+}) {
+    const style: React.CSSProperties = {
+        ...CELL_STYLE,
+        textAlign: alignOf(cell.column),
+        backgroundColor: stripe(index),
+    };
+    const row = cell.row;
+    if (cell.getIsGrouped()) {
+        const label = (cell.column.columnDef.meta as ColumnMeta | undefined)?.label ?? "";
+        return (
+            <td style={style}>
+                <span onClick={row.getToggleExpandedHandler()} style={CLICKABLE_STYLE}>
+                    {row.getIsExpanded() ? "▾" : "▸"} {label}:{" "}
+                    {flexRender(cell.column.columnDef.cell, cell.getContext())} (
+                    {row.subRows.length})
+                </span>
+            </td>
+        );
+    }
+    const content = cell.getIsPlaceholder()
+        ? null
+        : flexRender(cell.column.columnDef.cell, cell.getContext());
+    if (treeEnabled && index === 0) {
+        return (
+            <td style={style}>
+                <span style={{ paddingLeft: `${row.depth * 1.2}em` }}>
+                    {row.getCanExpand() ? (
+                        <span onClick={row.getToggleExpandedHandler()} style={TREE_TOGGLE_STYLE}>
+                            {row.getIsExpanded() ? "▾" : "▸"}
+                        </span>
+                    ) : (
+                        <span style={SPACER_STYLE} />
+                    )}
+                    {content}
+                </span>
+            </td>
+        );
+    }
+    return <td style={style}>{content}</td>;
+}
+
 export function TSTable<T>(props: TSTableProps<T>) {
     const { data, enableFiltering, filter, onFilterChange, getSubRows } = props;
     const table = useTSTable(props);
@@ -365,8 +427,6 @@ export function TSTable<T>(props: TSTableProps<T>) {
     const pageSizeOptions = pageSizes.includes(pagination.pageSize)
         ? pageSizes
         : [...pageSizes, pagination.pageSize].sort((a, b) => a - b);
-    const stripe = (i: number) => (i % 2 ? "rgba(128, 128, 128, 0.05)" : undefined);
-const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
     return (
         <>
             {enableFiltering && (
@@ -380,7 +440,7 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                     />
                 </div>
             )}
-            <table style={{borderCollapse: "collapse"}}>
+            <table style={{ borderCollapse: "collapse" }}>
                 <thead>
                     {table.getHeaderGroups().map((group) => (
                         <tr key={group.id}>
@@ -423,112 +483,23 @@ const CELL_STYLE: React.CSSProperties = { padding: ".1em .4em" };
                             style={
                                 row.getIsGrouped() ||
                                 (treeEnabled && row.depth === 0 && row.getCanExpand())
-                                    ? { fontWeight: "bold" }
+                                    ? BOLD_STYLE
                                     : undefined
                             }
                         >
-                            {row.getVisibleCells().map((cell, i) => {
-                                if (cell.getIsGrouped()) {
-                                    const label =
-                                        (cell.column.columnDef.meta as ColumnMeta | undefined)
-                                            ?.label ?? "";
-                                    return (
-                                        <td
-                                            key={cell.id}
-                                            style={{
-                                                ...CELL_STYLE,
-                                                textAlign: alignOf(cell.column),
-                                                backgroundColor: stripe(i),
-                                            }}
-                                        >
-                                            <span
-                                                onClick={row.getToggleExpandedHandler()}
-                                                style={{
-                                                    cursor: "pointer",
-                                                    userSelect: "none",
-                                                }}
-                                            >
-                                                {row.getIsExpanded() ? "▾" : "▸"} {label}:{" "}
-                                                {flexRender(
-                                                    cell.column.columnDef.cell,
-                                                    cell.getContext(),
-                                                )}{" "}
-                                                ({row.subRows.length})
-                                            </span>
-                                        </td>
-                                    );
-                                }
-                                const content = cell.getIsPlaceholder()
-                                    ? null
-                                    : flexRender(
-                                          cell.column.columnDef.cell,
-                                          cell.getContext(),
-                                      );
-                                if (treeEnabled && i === 0) {
-                                    return (
-                                        <td
-                                            key={cell.id}
-                                            style={{
-                                                ...CELL_STYLE,
-                                                textAlign: alignOf(cell.column),
-                                                backgroundColor: stripe(i),
-                                            }}
-                                        >
-                                            <span
-                                                style={{
-                                                    paddingLeft: `${row.depth * 1.2}em`,
-                                                }}
-                                            >
-                                                {row.getCanExpand() ? (
-                                                    <span
-                                                        onClick={row.getToggleExpandedHandler()}
-                                                        style={{
-                                                            display: "inline-block",
-                                                            width: "1em",
-                                                            cursor: "pointer",
-                                                            userSelect: "none",
-                                                        }}
-                                                    >
-                                                        {row.getIsExpanded() ? "▾" : "▸"}
-                                                    </span>
-                                                ) : (
-                                                    <span
-                                                        style={{
-                                                            display: "inline-block",
-                                                            width: "1em",
-                                                        }}
-                                                    />
-                                                )}
-                                                {content}
-                                            </span>
-                                        </td>
-                                    );
-                                }
-                                return (
-                                    <td
-                                        key={cell.id}
-                                        style={{
-                                            ...CELL_STYLE,
-                                            textAlign: alignOf(cell.column),
-                                            backgroundColor: stripe(i),
-                                        }}
-                                    >
-                                        {content}
-                                    </td>
-                                );
-                            })}
+                            {row.getVisibleCells().map((cell, i) => (
+                                <TSTableBodyCell
+                                    key={cell.id}
+                                    cell={cell}
+                                    index={i}
+                                    treeEnabled={treeEnabled}
+                                />
+                            ))}
                         </tr>
                     ))}
                 </tbody>
             </table>
-            <div
-                style={{
-                    display: "flex",
-                    gap: "0.5em",
-                    alignItems: "center",
-                    marginTop: "0.25em",
-                }}
-            >
+            <div style={PAGER_STYLE}>
                 <label>
                     {props.paginateExpandedRows === false && table.getState().grouping.length > 0
                         ? "Groups:"
