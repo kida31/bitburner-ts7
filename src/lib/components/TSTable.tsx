@@ -158,13 +158,8 @@ function alignOf(column: { columnDef: { meta?: unknown } }): ColumnAlign | undef
     return (column.columnDef.meta as ColumnMeta | undefined)?.align;
 }
 
-const PAGE_SIZE_STEPS = [5, 10, 20, 40, 60, 80, 100, 150, 200];
-const DEFAULT_PAGE_SIZE = 10;
-
-export function pageSizesFor(rowCount: number): number[] {
-    const max = Math.min(200, Math.max(DEFAULT_PAGE_SIZE, rowCount));
-    return PAGE_SIZE_STEPS.filter((size) => size <= max);
-}
+const PAGE_SIZE_STEPS = [10, 25, 50, 100];
+const DEFAULT_PAGE_SIZE = 25;
 
 export function useTSTable<T>({
     data,
@@ -426,15 +421,13 @@ function TSTableBodyCell<T>({
 }
 
 export function TSTable<T>(props: TSTableProps<T>) {
-    const { data, enableFiltering, filter, onFilterChange, getSubRows } = props;
+    const { enableFiltering, filter, onFilterChange, getSubRows } = props;
     const table = useTSTable(props);
     const treeEnabled = getSubRows !== undefined;
     const pagination = table.getState().pagination;
-    const rowCount = treeEnabled ? table.getPrePaginationRowModel().rows.length : data.length;
-    const pageSizes = pageSizesFor(Math.max(rowCount, pagination.pageSize));
-    const pageSizeOptions = pageSizes.includes(pagination.pageSize)
-        ? pageSizes
-        : [...pageSizes, pagination.pageSize].sort((a, b) => a - b);
+    const pageSizeOptions = PAGE_SIZE_STEPS.includes(pagination.pageSize)
+        ? PAGE_SIZE_STEPS
+        : [...PAGE_SIZE_STEPS, pagination.pageSize].sort((a, b) => a - b);
     return (
         <>
             {enableFiltering && (

@@ -9,17 +9,18 @@ export async function main(ns: NS): Promise<void> {
     const scripts = getScriptsAtRoot(ns);
     const existingAliases = new Set(ns.ui.getAllAliases().keys());
 
-    for (const fileName of scripts) {
+    for (const fileName of scripts.filter((s) => !s.startsWith("."))) {
         const cmdName = fileName.replace(".js", "");
         if (existingAliases.has(cmdName)) {
             ns.print(`'${cmdName}' already exists.`);
             continue;
         }
         const sub = `run ${fileName}`;
+        ns.print(`INFO > alias ${cmdName}="${sub}"`);
         ns.ui.alias(cmdName, sub);
-        ns.print(`INFO ${cmdName}="${sub}"`);
+        ns.print(`SUCCESS ${cmdName}="${sub}"`);
     }
-    
+
     await ns.sleep(2000);
     ns.ui.closeTail();
 }

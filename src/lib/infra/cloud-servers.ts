@@ -10,6 +10,7 @@ export type CloudUpgradeOption = {
 
 const DEFAULT_CLOUD_SERVER_NAME = "cld";
 const DEFAULT_RAM_FOR_PURCHASE = 32;
+const VALUE_BAND = Math.log(1.1);
 
 function renameAll(ns: NS, baseName: string) {
     let i: number = 0;
@@ -56,7 +57,7 @@ function calcOptions(ns: NS): CloudUpgradeOption[] {
     return options.sort((a, b) => a.cost - b.cost);
 }
 
-// Upgrades available sorted by best value, then highest cost. Purchasing options win over upgrade options.
+// Upgrades sorted by ~10% value bands, then highest cost, then upgrades over purchases.
 export function sortedUpgradeOptions(
     arr: CloudUpgradeOption[],
     budget: number = -1,
@@ -64,10 +65,12 @@ export function sortedUpgradeOptions(
     const options = arr
         .filter((o) => budget < 0 || o.cost <= budget)
         .sort((a, b) => {
-            if (b.value !== a.value) return b.value - a.value; // 1) best value
+            const tierA = Math.round(Math.log(a.value) / VALUE_BAND);
+            const tierB = Math.round(Math.log(b.value) / VALUE_BAND);
+            if (tierA !== tierB) return tierB - tierA; // 1) best value band
             if (b.cost !== a.cost) return b.cost - a.cost; // 2) highest cost
-            const typeOrder = ["upgrade", "purchase"] as const satisfies (typeof a.type)[]; // 3) purchase > upgrade
-            return typeOrder.indexOf(a.type) -  typeOrder.indexOf(b.type); 
+            const typeOrder = ["upgrade", "purchase"] as const satisfies (typeof a.type)[]; // 3) upgrades before purchases
+            return typeOrder.indexOf(a.type) - typeOrder.indexOf(b.type);
         });
 
     return options;

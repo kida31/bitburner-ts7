@@ -144,6 +144,7 @@ function processColumns(ns: NS): ColumnDefinition<ProcessRow>[] {
             key: "runningTime",
             label: "Started",
             align: "right",
+            initiallyHidden: true,
             formatter: (_col, value) => {
                 const nowMs = performance.now();
                 const timeText = ns.format.time(value * 1000);
@@ -244,7 +245,7 @@ function Gpsx({ ns }: { ns: NS }) {
                 rowActions={(row) => (
                     <>
                         <TailButton ns={ns} pid={row.pid} />
-                        <KillButton ns={ns} pInfo={row} />
+                        <KillButton ns={ns} pInfo={row} subtree={view === "parent"} />
                     </>
                 )}
             />
@@ -276,16 +277,34 @@ function TailButton({ ns, pid }: { ns: NS; pid: number }) {
     return <button onClick={() => ns.ui.openTail(pid)}>TAIL</button>;
 }
 
-function KillButton({
-    ns,
-    pInfo,
-}: {
-    ns: NS;
-    pInfo: { filename: string; pid: number; hostname: string };
-}) {
-    const TOOLTIP = "Hold SHIFT to skip prompt.";
+function subtreePids(row: ProcessRow): number[] {
+    return [row.pid, ...(row.subRows ?? []).flatMap(subtreePids)];
+}
+
+function KillButton({ ns, pInfo, subtree }: { ns: NS; pInfo: ProcessRow; subtree: boolean }) {
+    const TOOLTIP = subtree
+        ? "SHIFT: skip prompt. CTRL+SHIFT: kill process and all descendants (asks first)."
+        : "Hold SHIFT to skip prompt.";
     type T = React.MouseEventHandler<HTMLButtonElement> | undefined;
     const onClick: T = async (event) => {
+        if (subtree && event.ctrlKey && event.shiftKey) {
+            const pids = subtreePids(pInfo);
+            const descendants = pids.length - 1;
+            const target = `${pInfo.filename} (PID ${pInfo.pid}) on ${pInfo.hostname}`;
+            const userConfirmed = await ns.prompt(
+                descendants > 0
+                    ? `Kill ${target} and all ${descendants} descendant process${
+                          descendants === 1 ? "" : "es"
+                      }?`
+                    : `Kill ${target}?`,
+                { type: "boolean" },
+            );
+            if (userConfirmed) {
+                pids.reverse().forEach((pid) => ns.kill(pid));
+            }
+            return;
+        }
+
         if (event.shiftKey) {
             ns.kill(pInfo.pid);
             return;
