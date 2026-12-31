@@ -8,6 +8,7 @@ import {
     isPrepared,
     isTargetCandidate,
     createPreppedMock,
+    calcMPFRaw,
 } from "./lib/hacking/targeting";
 import { runLogApp } from "./lib/terminal/cli";
 import { singleInstance } from "./lib/magic";
@@ -91,10 +92,11 @@ function GScanTable({
                         reqHack: srv.requiredHackingSkill ?? "-",
                         targeted: isTargeted ? "x" : "",
                         prepped: isPrepared(srv) ? "x" : "",
-                        score: calcSimpleScore(ns, srvMock),
-                        score2: calcScoreLevelWeighted(ns, srvMock),
+                        // score: calcSimpleScore(ns, srvMock),
+                        // score2: calcScoreLevelWeighted(ns, srvMock),
                         // score3: calcScoreWIP(ns, 0.1, srvPreppedMock),
-                        scoreMPF: calcMPFperSecond(ns, srvMock),
+                        'scoreMPF/s': calcMPFperSecond(ns, srvMock),
+                        'scoreMPF': calcMPFRaw(ns, srvMock),
                         exp: calcExpEndGame(ns, srvMock, ns.getPlayer()),
                     };
                     if (!showAll) {

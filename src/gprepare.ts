@@ -16,9 +16,8 @@ export async function main(ns: NS): Promise<void> {
     const player = ns.getPlayer();
     Array.from(scanAll(ns))
         .map((s) => ns.getServer(s))
-        .filter((s) => s.hostname !== "home" && !s.purchasedByPlayer)
         .filter((s) => isTargetCandidate(s, player))
-        .filter((s) => !isPrepared(ns, s.hostname))
+        .filter((s) => !isPrepared(s))
         .filter((s) => {
             const wt = Math.ceil(ns.getWeakenTime(s.hostname));
             const dSec =

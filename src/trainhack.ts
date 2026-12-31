@@ -11,7 +11,8 @@ export async function main(ns: NS): Promise<void> {
     ns.clearLog();
     while (true) {
         const targetName = (ns.args[0] as string) ?? getIdeal(ns);
-        ns.ui.setTailTitle("Train HackExp - " + targetName);
+        const wTime = ns.getWeakenTime(targetName);
+        ns.ui.setTailTitle(`Train HackExp - ${targetName} - ${ns.format.time(wTime, true)}`);
         const r = ns.getScriptRam(GROW_SCRIPT);
         const c = getCluster(ns, r);
         const rAvailable = Math.max(0, c.ramAvailable - 0.1 * c.ramMax);
@@ -24,7 +25,7 @@ export async function main(ns: NS): Promise<void> {
             });
         }
 
-        await ns.sleep(200);
+        await ns.sleep(Math.min(wTime, 2_000));
     }
 }
 

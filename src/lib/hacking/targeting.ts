@@ -39,6 +39,16 @@ export function calcMPFperSecond(ns: NS, server: Server, player?: Player) {
     return (money * probHack * fraction) / time;
 }
 
+export function calcMPFRaw(ns: NS, server: Server, player?: Player) {
+    if (player === undefined) player = ns.getPlayer();
+
+    let money = server.moneyMax!;
+    let probHack = hackChance(ns, server, player);
+    let fraction = hackPercent(ns, server, player);
+
+    return money * probHack * fraction;
+}
+
 export function calcScoreEndGame(ns: NS, server: Server, player: Player) {
     let money = server.moneyMax!;
     let probHack = hackChance(ns, server, player);
